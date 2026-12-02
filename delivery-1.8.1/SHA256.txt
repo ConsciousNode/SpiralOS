@@ -1,0 +1,5 @@
+0d0ae9a52d5b9625d20e28cc859533b27d5181cd5a26e4a0b535244d5f7bc980  spiralos-1.8.1-step1-hda-fix.zip
+4ce7977699cb3e662fb8851b3d06d399a6affa4f52a6dc2bc2af2ee815c345d6  spiralos-1.8.1-step2-real-hda-test.zip
+ef84986e7bc80585fdc8339a02edbf59417a632d623b944e2517a40bf9b33d01  spiralos-1.8.1-step3-controls.zip
+d7024a52f7cf4c11aa62b32646fc16ee9d11d29974c8d9fb230b8e7c21b74f55  spiralos-1.8.1-step4-spec-tests.zip
+338fe4a4349673137d652fd94d65c0b1ef6c321d77b250380ef199354243fad1  spiralos-1.8.1-step5-mmio-guard.zip
