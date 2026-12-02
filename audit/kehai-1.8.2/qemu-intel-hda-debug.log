@@ -1,0 +1,48 @@
+hda-duplex: hda_audio_init: cad 0
+hda-duplex: hda_audio_reset
+intel-hda: intel_hda_update_irq: level 0 [intx]
+intel-hda: read  GCAP            : 0x4401 (ffff)
+intel-hda: write GCTL            : 0x0 (ffffffff)
+hda-duplex: hda_audio_reset
+intel-hda: intel_hda_update_irq: level 0 [intx]
+intel-hda: read  GCTL            : 0x0 (ffffffff)
+intel-hda: write GCTL            : 0x1 (ffffffff)
+intel-hda: read  GCTL            : 0x1 (ffffffff)
+intel-hda: previous register op repeated 1 times
+intel-hda: read  STATESTS        : 0x1 (ffff)
+intel-hda: previous register op repeated 122 times
+intel-hda: write CORBCTL         : 0x0 (ff)
+intel-hda: intel_hda_corb_run: !run
+intel-hda: read  CORBCTL         : 0x0 (ff)
+intel-hda: read  CORBSIZE        : 0x42 (ff)
+intel-hda: write CORBLBASE       : 0x572680 (ffffffff)
+intel-hda: write CORBUBASE       : 0x0 (ffffffff)
+intel-hda: write CORBRP          : 0x8000 (ffff)
+intel-hda: read  CORBRP          : 0x8000 (ffff)
+intel-hda: write CORBRP          : 0x0 (ffff)
+intel-hda: read  CORBRP          : 0x0 (ffff)
+intel-hda: write CORBWP          : 0x0 (ffff)
+intel-hda: intel_hda_corb_run: !run
+intel-hda: write CORBCTL         : 0x2 (ff)
+intel-hda: intel_hda_corb_run: corb ring empty
+intel-hda: write RIRBCTL         : 0x0 (ff)
+intel-hda: read  RIRBCTL         : 0x0 (ff)
+intel-hda: read  RIRBSIZE        : 0x42 (ff)
+intel-hda: write RIRBLBASE       : 0x572a80 (ffffffff)
+intel-hda: write RIRBUBASE       : 0x0 (ffffffff)
+intel-hda: write RINTCNT         : 0x1 (ffff)
+intel-hda: write RIRBWP          : 0x8000 (ffff)
+intel-hda: write RIRBCTL         : 0x2 (ff)
+intel-hda: write CORBWP          : 0x1 (ffff)
+intel-hda: intel_hda_corb_run: [rp 0x1] verb 0x000f0000
+hda-duplex: hda_audio_command: nid 0 (root), verb 0xf00, payload 0x0
+intel-hda: intel_hda_response: [wp 0x1] response 0x1af40022, extra 0x0
+intel-hda: intel_hda_response: rirb count reached (1)
+intel-hda: intel_hda_corb_run: corb ring empty
+intel-hda: read  RIRBWP          : 0x1 (ffff)
+intel-hda: write RIRBSTS         : 0x5 (ff)
+intel-hda: intel_hda_update_irq: level 0 [intx]
+intel-hda: write CORBWP          : 0x2 (ffff)
+intel-hda: intel_hda_corb_run: rirb count reached
+intel-hda: read  RIRBWP          : 0x1 (ffff)
+qemu-system-i386: terminating on signal 15 from pid 257 (pkill)
