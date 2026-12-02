@@ -15,4 +15,4 @@ tell 1.9 where the Toshiba's codec bring-up stops.
 
 ## Boot media
 Every bare-metal test so far, 1.x through 1.8.4, has booted from one ancient 128 MB USB stick, which Rufus relabels
-"USB drive" on every write and which the studio knows as **"ya little shit"**. It has never failed a boot.
+"USB drive" on every write and which the studio knows as **"ya little shit"**.
