@@ -16,3 +16,7 @@ tell 1.9 where the Toshiba's codec bring-up stops.
 ## Boot media
 Every bare-metal test so far, 1.x through 1.8.4, has booted from one ancient 128 MB USB stick, which Rufus relabels
 "USB drive" on every write and which the studio knows as **"ya little shit"**.
+
+## Zork I (08:51 ET): `test10/zork.jpg`
+The Z-Machine app runs Zork I on the Toshiba: `take`, `close mailbox` and `look` all answer correctly at West of
+House, with the status line (location, `S:0`) and the Save button drawn. Taken, by Kham, "secretly" before bed.
