@@ -1,0 +1,4 @@
+f89536a974cfb92235006499ac353b5e3e9082382c40e142f67208bba2e9afc6  spiralos-1.8-step1-snapshot.zip
+4fee10daa00c5103ace1554268aa6ceff5732bafd1ce1e30c71e19cba3fd254a  spiralos-1.8-step2-boot-and-hwio.zip
+ac434218c408e4ef4e865e8c866381db51b6e885681ae80443d62022927b693e  spiralos-1.8-step3-zork-tv-stream2.zip
+46c080da09a0edbbf2f9fe8fff47de691eba9decae700efe3f81c9ed6db6a5d3  spiralos-1.8-step4-tested-1-to-4.zip
