@@ -72,29 +72,3 @@ Kham's words: "there is no way to change the deal or draw pile from 1 to 3 in ga
 - Blocks started at level 5 falls at level 5 speed from the first piece.
 
 **Space.** Only 536 B are free in the 1.5 image, so this most likely rides along with loadable apps (§1).
-
-## 5. Real hardware drivers: RTL8139 (NIC) and Intel HDA (audio)
-
-Surfaced 2026-12-01 by Kham and Ed, from the Toshiba lspci session.
-
-**Problem.** `hal_net_*` on real x86 hardware currently goes nowhere — StudioNet is a browser `BroadcastChannel` trick. SpiralOS has no sound driver at all. The Toshiba has a Realtek RTL810xE NIC and an Intel 82801I HD Audio controller; both sit unused.
-
-**Want: NIC.**
-- Target the **Realtek RTL8139** family (not the 810xE specifically — the 8139C/D is documented, universal, and what QEMU emulates by default; the knowledge transfers to other Realtek parts).
-- General PCI bus walk (enumerate Bus 0, probe vendor/device IDs against a small table) replaces the current VBE-only PCI use.
-- On match, `hal_net_send/recv/info` redirects to the RTL8139 backend instead of the StudioNet I/O ports.
-- On no match, `hal_net_info` returns "no NIC" and the net stack stays silent.
-- Covering RTL8139 covers a large fraction of real hardware from ~1999–2010 and every common emulator.
-
-**Want: audio.**
-- Target the **Intel HD Audio (HDA)** controller spec (not a specific codec — HDA is a standard; one controller driver works on essentially every machine made after 2004).
-- Minimal output path: enumerate codecs at boot, pick the first output widget, write PCM samples into the CORB/RIRB ring buffers.
-- Expose `hal_audio_play(buf, len, hz)` to the SPIR layer. Apps (and games) call that, never the controller directly.
-- No input required for the initial pass.
-
-**Controls.**
-- RTL8139: SpiralChat between two Hummingbird tabs still works (StudioNet path unchanged). On the Toshiba, `ping` from the shell reaches a known LAN host.
-- HDA: a tone (or a short sample) plays on the Toshiba's speaker without crashing or corrupting the framebuffer.
-- PCI enumeration: an unknown vendor/device ID is silently skipped; no hang, no crash.
-
-**Note.** Both drivers depend on §2 (real RAM use) and benefit from §1 (loadable apps) but neither strictly requires them. The PCI enumerator is shared infrastructure for all three.
