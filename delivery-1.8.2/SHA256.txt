@@ -1,0 +1,2 @@
+dce7f7dd7fc013136c39e8fbf490bc88f01a688d38c99f792780088fe0d4f0e1  spiralos-1.8.2-final-hda-and-scumm.zip
+03cf2c5818f5e71cbab287de6fadafba5a71334660fe33e76a48202e58a25e7a  spiralos-1.8.2-step1-hda-rintfl.zip
