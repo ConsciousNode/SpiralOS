@@ -21,6 +21,9 @@ recorded by Kehai.
 - **`ifconfig`:** `RTL8169 00:1E:33:9D:27:15 spd=100 ip=0.0.0.0 gw=0.0.0.0 rx=68 err=0`.
   - The 8101E is driven: it reports its MAC and a 100 Mb link, and it has **received 68 frames with no errors**.
   - **DHCP didn't complete:** there's no address.
-  - Receive works on real silicon, so the open question is transmit, or the DHCP exchange. Next: a static address
-    from `/etc/net.conf` and a ping to the router, which tests ARP, and so transmit.
+  - **Correction (Kham, 05:20):** the cable ran straight to his other laptop (Windows), not to a router. There was no
+    DHCP server on that link, so `ip=0.0.0.0` is the expected result, not a bug.
+  - The 68 frames are that laptop's own traffic, received correctly. **Transmit on the 8101E is still untested.**
+    Next, when a router is handy: DHCP, then a ping to the gateway. Or a direct link with fixed addresses on both
+    ends.
 - **`audio`:** `no audio` on the ICH9 HDA, as on QEMU's ICH6.

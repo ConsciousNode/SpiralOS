@@ -74,3 +74,22 @@ The 1.7 spec stated: *"A clean-room SCUMM engine comes in a later round."* The g
 - Runs from `/shelf`; no install step.
 
 **This entry is a placeholder.** Full spec comes from Kehai when the round opens.
+
+---
+
+## 5. Network setup that tells you what's going on (from Kham, 2026-12-02)
+
+Surfaced on the Toshiba (real-hardware test 9). The cable went straight to another laptop with no DHCP server,
+and all `ifconfig` could say was `ip=0.0.0.0`. Nothing said why, or what to do next.
+
+**Want:**
+- **A Network settings app (or a first-time wizard)**:
+  - card, link and speed;
+  - DHCP or a fixed address, chosen with buttons rather than by hand-writing `/etc/net.conf`;
+  - a "test" button that pings the gateway and says in plain words what worked.
+- **Plain-language status:** "Cable connected, but no DHCP server answered. Are you plugged into a router? Set an
+  address by hand?" rather than a silent `0.0.0.0`. Do the same for no link, ARP timeout and so on.
+- **A direct-link mode** for laptop-to-laptop cables: fixed addresses on both ends, with a hint on what to set on
+  the other machine.
+- Later: Wi-Fi in the same app. The Toshiba's card is an Atheros `168C:001C` (AR242x/AR542x family), a family that
+  open drivers have run without loadable firmware.
