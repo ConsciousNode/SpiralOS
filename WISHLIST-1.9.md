@@ -32,3 +32,18 @@ Started 2026-12-02 by Kham, after real-hardware test 9 on the Toshiba. Baseline:
   This is small enough to slip into 1.8.1 if there's room.
 - **Custom wallpaper:** pick an image from SpiralFS or `/shelf`, with tile, centre and stretch options, set in the
   Theme app.
+
+## 4. Volume (asked by Kham, 2026-12-02: "There *are* volume controls in SpiralOS, yeah?")
+**There aren't yet.**
+- The mixer (`os/audio.sp`) has per-channel volume and pan for apps, but there's no system master volume or mute.
+- The HDA driver sets every amplifier on the output path to its maximum gain (`0xB07F`), so the Toshiba's speaker
+  will play at full blast once HDA works.
+
+**Want:**
+- a **master volume and mute**: a tray icon with a slider, in the mixer and in the hardware amp gain where the device
+  has one (HDA output amp steps, SB16 mixer);
+- **kept across reboots** (`/etc/audio.conf`);
+- a **sensible default** below maximum;
+- `vol <0-100>` and `mute` in the shell;
+- keyboard volume keys where the machine reports them as normal key codes. Laptop Fn keys often go through the
+  embedded controller or ACPI, so they may be a later item.
