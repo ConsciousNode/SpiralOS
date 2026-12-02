@@ -1,0 +1,1 @@
+QEMU wav capture: 44100 Hz stereo, 35.0 s. ~513 Hz square at peak 1495 (-27 dBFS) continuously from stream start (first beep) to ~22 s (QEMU quit), unchanged after `vol 50` and after `mute`.
