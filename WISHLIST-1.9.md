@@ -27,5 +27,8 @@ Started 2026-12-02 by Kham, after real-hardware test 9 on the Toshiba. Baseline:
 - **Desktop shortcuts:** put apps and files on the desktop, then arrange, rename and remove them.
 - **Drag and drop:** between Files windows, onto the desktop, and onto apps (drop a story file on Zork, an image on
   the viewer, a game on the SCUMM app).
+- **The desktop "Games" icon only opens Snake** (Kham, 2026-12-02, on the Toshiba). It should open a Games folder
+  or launcher listing every game: Snake, Blocks, Solitaire, Zork I–III, the SCUMM app and whatever is on `/shelf`.
+  This is small enough to slip into 1.8.1 if there's room.
 - **Custom wallpaper:** pick an image from SpiralFS or `/shelf`, with tile, centre and stretch options, set in the
   Theme app.
