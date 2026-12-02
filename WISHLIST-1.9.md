@@ -65,3 +65,13 @@ Started 2026-12-02 by Kham, after real-hardware test 9 on the Toshiba. Baseline:
 - Each round is tested against real-game structure via the studio's own compiled test games. Kham tests privately
   with his own copies.
 - Target unchanged: SCUMM v5 (Monkey Island 1 VGA/CD, Monkey Island 2, Fate of Atlantis, Loom CD).
+
+## 6. HDA on real hardware (Kham, 2026-12-02, real-hardware test 10)
+- 1.8.4 plays, stops and sets the volume on QEMU's `intel-hda`, but the Toshiba's ICH9 HDA (`8086:293E`) gives
+  `no audio`: silent, with no runaway noise (`audit/realhw/TEST10.md`).
+- **Want:** codec bring-up that works on real HDA hardware:
+  - walk the codec's widget graph from the response, not from QEMU's fixed layout;
+  - find a pin with an output device (speaker or headphone jack) and power up every widget on the path;
+  - handle the jack-sense/EAPD bits laptop amps often need;
+  - make `audio` print which codec it found and which path it chose, so the next test report shows where it stops.
+- Keep 1.8.4's safe default volume and working stop on every path.
