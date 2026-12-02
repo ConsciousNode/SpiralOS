@@ -47,3 +47,21 @@ Started 2026-12-02 by Kham, after real-hardware test 9 on the Toshiba. Baseline:
 - `vol <0-100>` and `mute` in the shell;
 - keyboard volume keys where the machine reports them as normal key codes. Laptop Fn keys often go through the
   embedded controller or ACPI, so they may be a later item.
+
+## 5. SCUMM, as its own series of rounds (moved from 1.8, Kham, 2026-12-02: "SCUMM was a stretch goal anyway")
+- 1.8.2 left a real start on `/shelf`: a container loader, an SMAP decoder, a ~40-opcode VM and an OPL2 synth that
+  matches its reference (`audit/kehai-1.8.2/AUDIT.md`).
+- The 1.8.3 round adds the full v5 opcode table (implemented / partial / missing) and the list of missing
+  subsystems. That table is the plan.
+- Work through it in its own rounds, like Triton's stages:
+  - the opcodes;
+  - costumes and actors;
+  - walk boxes and path-finding;
+  - z-planes;
+  - charsets and text;
+  - palette and scrolling;
+  - the verb bar and inventory;
+  - AdLib music.
+- Each round is tested against real-game structure via the studio's own compiled test games. Kham tests privately
+  with his own copies.
+- Target unchanged: SCUMM v5 (Monkey Island 1 VGA/CD, Monkey Island 2, Fate of Atlantis, Loom CD).
