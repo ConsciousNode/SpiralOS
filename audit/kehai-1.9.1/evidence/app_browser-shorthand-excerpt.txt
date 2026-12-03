@@ -1,0 +1,31 @@
+  int st2 = g_sty2 + ni * STY2_STRIDE;
+  if (vl_eq_ci(prop, "display")) {
+    if (vl_eq_ci(val, "none")) w32(st + 0, 0);
+    else if (vl_eq_ci(val, "block")) w32(st + 0, 1);
+    else if (vl_eq_ci(val, "inline")) w32(st + 0, 2);
+    else if (vl_eq_ci(val, "inline-block")) w32(st + 0, 3);
+    else if (vl_eq_ci(val, "list-item")) w32(st + 0, 4);
+  } else if (vl_eq_ci(prop, "margin")) {
+    int v = parse_px(val, base_fs); w32(st + 4, v); w32(st + 8, v); w32(st + 12, v); w32(st + 16, v);
+  } else if (vl_eq_ci(prop, "margin-top")) w32(st + 4, parse_px(val, base_fs));
+  else if (vl_eq_ci(prop, "margin-bottom")) w32(st + 12, parse_px(val, base_fs));
+  else if (vl_eq_ci(prop, "margin-left")) w32(st + 16, parse_px(val, base_fs));
+  else if (vl_eq_ci(prop, "padding")) {
+    int v = parse_px(val, base_fs); w32(st + 20, v); w32(st + 24, v); w32(st + 28, v); w32(st + 32, v);
+  } else if (vl_eq_ci(prop, "padding-left")) w32(st + 32, parse_px(val, base_fs));
+  else if (vl_eq_ci(prop, "border")) {
+    w32(st + 36, parse_px(val, base_fs));
+    // find last token for color
+    int p = val; int last = val;
+    while (r8(p) != 0) { if (vl_sp(r8(p))) { while (vl_sp(r8(p))) p = p + 1; if (r8(p) != 0) last = p; } else p = p + 1; }
+    int bc = parse_color(last); if (bc >= 0) w32(st + 40, bc);
+  } else if (vl_eq_ci(prop, "width")) w32(st + 44, parse_px(val, base_fs));
+  else if (vl_eq_ci(prop, "height")) w32(st + 48, parse_px(val, base_fs));
+  else if (vl_eq_ci(prop, "max-width")) w32(st + 52, parse_px(val, base_fs));
+  else if (vl_eq_ci(prop, "color")) { int c = parse_color(val); if (c >= 0) w32(st + 56, c); }
+  else if (vl_eq_ci(prop, "background-color")) { int c = parse_color(val); if (c >= -1) w32(st + 60, c); }
+  else if (vl_eq_ci(prop, "font-size")) w32(st2 + 0, parse_px(val, base_fs));
+  else if (vl_eq_ci(prop, "font-weight")) { if (vl_eq_ci(val, "bold") || (r8(val) >= 54 && r8(val) <= 57)) w32(st2 + 4, 1); else w32(st2 + 4, 0); }
+  else if (vl_eq_ci(prop, "text-align")) {
+    if (vl_eq_ci(val, "center")) w32(st2 + 8, 1);
+    else if (vl_eq_ci(val, "right")) w32(st2 + 8, 2);

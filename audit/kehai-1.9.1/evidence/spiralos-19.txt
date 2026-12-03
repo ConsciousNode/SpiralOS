@@ -1,0 +1,59 @@
+=== SpiralOS 1.9 "Home" Verification Suite (§7 Tests 1–10) ===
+
+[Test 1] Desktop: shortcuts, DnD, drop-to-open, dynamic Games scan
+  [PASS] 1. Desktop shortcuts persisted across reboot (Files -> 104,52), dynamic Games scan (6 games), drop-to-open (4/4 pairs), refused drop FS-hash unchanged
+
+[Test 2] Wallpaper: independent BMP oracle (1/4/8/24 bpp, top-down/bottom-up, odd widths, hostile)
+  [PASS] 2. Wallpaper/BMP oracle verified 8 seeded BMP formats + 4 hostile refusals + in-guest VRAM 100% pixel-exact match (117/117 px)
+
+[Test 3] Volume Tray: slider, mute toggle, /etc/audio.conf persistence
+  [PASS] 3. Volume tray synced with /etc/audio.conf (slider -> vol=80 mute=0, mute -> vol=80 mute=1)
+
+[Test 4] HDA: 300 generated codec graphs, laptop model EAPD + jack sense, hdadump round-trip
+  [PASS] 4. HDA: 300 codecs (257 usable, 43 no-path, 147 EAPD), 25 live in-Hummingbird graphs matched oracle 100%, laptop EAPD+jack-sense verified, hdadump 100% verb-identical round-trip
+
+[Test 5/6/7] TCP, DNS & HTTP/1.1 against Virtual Router
+  [PASS] 5/6/7. DNS (A/CNAME/loop/NXDOMAIN/SERVFAIL/trunc/ptrloop/TTL-refetch), HTTP (CL/chunked-hex/301-308/loop/404/500/https), TCP (1 MiB each-way SHA-256=75cffdae08a42760...+impaired+1000 hostile+RST+vanish+RTO backoff 30->60 ticks)
+
+[Test 8] Vanta Lite IN-GUEST vs Headless Vanta (150-page corpus, layout ref, 2000 random + 200 deep)
+    [In-Guest Vanta Lite] Total (150 pages): DOM=149/150, Styles=143/150, Layout=149/150
+    [In-Guest Vanta Lite] Seeded §6 (135 pages): DOM=135/135, Styles=135/135, Layout=135/135
+    [DOM diffs (1)]: [
+  'Page 15: The Bootstrap — Vanta renders its own UI: guest=<html><head></head><body><div><div>#text(Vanta — Browser Engine Demo)</div><div> vs vanta=<html><head></head><body><div><div>#text(Vanta — Browser Engine Demo)</div><div>'
+]
+    [Style diffs (7)]: [
+  'Page 4: Flexbox row, justify-content: space-between: <div> bg g=-1 v=eeeeee',
+  'Page 5: Flexbox column, align-items: center: <div> bg g=-1 v=eeeeee',
+  'Page 6: Absolute positioning: <div> bg g=-1 v=eeeeee',
+  'Page 8: CSS custom properties with cascade override: <h1> col g=ffffff v=e94560',
+  'Page 9: :nth-child(2n+1) selector: <li> bg g=-1 v=dddddd'
+]
+    [Layout diffs (1)]: [
+  'Page 15: The Bootstrap — Vanta renders its own UI: DOM mismatch or no body'
+]
+  [PASS] 8. In-guest Vanta Lite verified: 149/150 DOM, 143/150 styles, 149/150 layout; 2000/2000 random + 200/200 deep ('Max depth') + size limit OK
+
+[Test 9] Positive Controls (12 mutants in real code path)
+
+[Test 1] Desktop: shortcuts, DnD, drop-to-open, dynamic Games scan
+
+[Test 4] HDA: 300 generated codec graphs, laptop model EAPD + jack sense, hdadump round-trip
+
+[Test 5/6/7] TCP, DNS & HTTP/1.1 against Virtual Router
+
+[Test 4] HDA: 300 generated codec graphs, laptop model EAPD + jack sense, hdadump round-trip
+
+[Test 2] Wallpaper: independent BMP oracle (1/4/8/24 bpp, top-down/bottom-up, odd widths, hostile)
+
+[Test 2] Wallpaper: independent BMP oracle (1/4/8/24 bpp, top-down/bottom-up, odd widths, hostile)
+  [PASS] 9. ALL 13/13 positive controls caught live in real code path!
+
+[Test 10] Mechanical Independence Check (shared token 5-grams & structure)
+    [OK] tests/bmp-oracle.js vs os/apps/app_desk.sp: similarity=0.115 (<0.15), renamed-copy=1.000 (>0.90)
+    [OK] tests/hda-oracle.js vs os/apps/app_hda.sp: similarity=0.054 (<0.15), renamed-copy=1.000 (>0.90)
+    [OK] tests/vanta-layout-ref.js vs os/apps/app_browser.sp: similarity=0.115 (<0.15), renamed-copy=1.000 (>0.90)
+    [OK] hummingbird.html:VirtualLanRouter vs os/apps/app_eth.sp: similarity=0.060 (<0.15), renamed-copy=1.000 (>0.90)
+  [PASS] 10. Mechanical independence verified across all oracles & renamed-copy control caught
+
+=== ALL REQUESTED SPIRALOS 1.9 TESTS PASSED ===
+EXIT 0

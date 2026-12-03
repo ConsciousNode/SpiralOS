@@ -1,0 +1,16 @@
+=== SpiralOS Dual-Machine Boot Suite (tests/boot.js) ===
+  [TabComp TC-32] Booted to Desktop in 625 ms:
+    - Native TC-32 Instructions : 41,489,854
+    - Spiral VM Instructions    : 1,198,004
+    - Frames Presented          : 3
+    - Open Windows              : 2 (Title Bar Color: 68)
+    - Saved Screenshot          : screenshots/tabcomp_desktop.png (4189 bytes, 320x200)
+  [Hummingbird i586] Booted to Desktop in 16591 ms:
+    - Native x86 Instructions   : 150,000,000 (150,000,000 cycles)
+    - Spiral VM Instructions    : 4,490,792
+    - Frames Presented          : 1 (VBE 640x480x32)
+    - Open Windows              : 2 (Title Bar Color: 68)
+    - Milestones Reached        : boot_sector (@13 inst), protected_mode_paging (@3,561 inst), desktop_drawn (@29,835,265 inst), apps_work (@29,835,265 inst), mouse_moved (@29,835,265 inst)
+    - Saved Screenshot          : screenshots/hummingbird_desktop.png (6428 bytes, 640x480)
+  [PASS] Both machines booted unchanged spiralos.img to desktop (48624/64000 non-zero pixels)!
+EXIT 0

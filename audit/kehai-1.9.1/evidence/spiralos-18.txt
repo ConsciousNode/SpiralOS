@@ -1,0 +1,35 @@
+=== SpiralOS 1.8 "Full Send" Verification Suite (§1–§5) ===
+  [PASS] 1. Text View (§6.1): 1,000-line scrollback (L51..L1050) on TabComp & Hummingbird, copy/paste round-trip, Zork Stream 2 byte-for-byte vs oracle on TabComp, Hummingbird & Triton verified
+  [PASS] 2. Clipboard Device (§6.2): TabComp, Hummingbird, and Triton verified; 4096B guest RAM guard 0 bytes touched
+  [PASS] 3. PCI (§6.3): 5/5 devices matched host table incl. bridged 01:00.0 (10EC:8139), lspci OK, display 49510/64000 px
+  [PASS] 4. Network (§6.4): RTL8139 & RTL8169/8101E DHCP+ping+ARP-timeout+10,000-frame stress+0x88B5 cross-tab OK | Jaccard=0.056
+  [PASS] 5. Intel HDA (§6.5): 48kHz (8636 samples, maxDiff=0) & 44.1kHz (7936 samples, maxDiff=0) BDL PCM exact match; 3/3 guest codec graphs OK
+  [PASS] 6. Positive Controls (§6.7): 14/14 caught behaviourally (tv_drop, tv_copy, pci0, hwio_open, hwio_mmio_open, r8139_rx, r8169_own, arp_mac, icmp_len, hda_bad_ch, hda_corbwp, hda_no_ioc, hda_no_rintfl, hda_no_stop)
+  [PASS] 7. Perturbation (§6.8): no_8139 -> 'no card', no_8169 -> 'no card', no_hda -> 'no audio' (all boot cleanly)
+node:events:497
+      throw er; // Unhandled 'error' event
+      ^
+
+Error: spawn /usr/bin/chromium ENOENT
+    at ChildProcess._handle.onexit (node:internal/child_process:285:19)
+    at onErrorNT (node:internal/child_process:483:16)
+    at process.processTicksAndRejections (node:internal/process/task_queues:89:21)
+Emitted 'error' event on ChildProcess instance at:
+    at ChildProcess._handle.onexit (node:internal/child_process:291:12)
+    at onErrorNT (node:internal/child_process:483:16)
+    at process.processTicksAndRejections (node:internal/process/task_queues:89:21) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'spawn /usr/bin/chromium',
+  path: '/usr/bin/chromium',
+  spawnargs: [
+    '--headless=new',
+    '--no-sandbox',
+    '--disable-gpu',
+    '--remote-debugging-port=9233',
+    'about:blank'
+  ]
+}
+
+Node.js v22.23.5
+EXIT 1

@@ -1,0 +1,24 @@
+=== SpiralOS 1.9 "Home" Verification Suite (§7 Tests 1–10) ===
+
+[Test 8] Vanta Lite IN-GUEST vs Headless Vanta (150-page corpus, layout ref, 2000 random + 200 deep)
+    [In-Guest Vanta Lite] Total (150 pages): DOM=149/150, Styles=143/150, Layout=149/150
+    [In-Guest Vanta Lite] Seeded §6 (135 pages): DOM=135/135, Styles=135/135, Layout=135/135
+    [DOM diffs (1)]: [
+  'Page 15: The Bootstrap — Vanta renders its own UI: guest=<html><head></head><body><div><div>#text(Vanta — Browser Engine Demo)</div><div> vs vanta=<html><head></head><body><div><div>#text(Vanta — Browser Engine Demo)</div><div>'
+]
+    [Style diffs (7)]: [
+  'Page 4: Flexbox row, justify-content: space-between: <div> bg g=-1 v=eeeeee',
+  'Page 5: Flexbox column, align-items: center: <div> bg g=-1 v=eeeeee',
+  'Page 6: Absolute positioning: <div> bg g=-1 v=eeeeee',
+  'Page 8: CSS custom properties with cascade override: <h1> col g=ffffff v=e94560',
+  'Page 9: :nth-child(2n+1) selector: <li> bg g=-1 v=dddddd'
+]
+    [Layout diffs (1)]: [
+  'Page 15: The Bootstrap — Vanta renders its own UI: DOM mismatch or no body'
+]
+AUDIT exemptions used: {"col(black-skip):body":149,"col(black-skip):div":56,"col(black-skip):p":78,"uncompared margin-right:p":32,"uncompared margin-left:p":32,"col(black-skip):h1":1,"col(black-skip):ul":16,"mt:ul g=4 v=16":16,"uncompared margin-bottom:ul":16,"uncompared padding-left:ul":16,"mt:p g=4 v=16":133,"uncompared margin-bottom:p":196,"uncompared margin-right:div":1,"uncompared margin-left:div":1,"uncompared padding-right:div":17,"uncompared padding-left:div":17,"mt:p g=4 v=12":11,"mt:h1 g=8 v=12.06":15,"uncompared margin-bottom:h1":15,"mt:h2 g=6 v=14.94":15,"uncompared margin-bottom:h2":15,"col(black-skip):br":15,"col(black-skip):hr":15,"mt:hr g=4 v=8":15,"uncompared margin-bottom:hr":15,"col(black-skip):section":15,"col(black-skip):blockquote":15,"mt:blockquote g=0 v=16":15,"uncompared margin-right:blockquote":15,"uncompared margin-bottom:blockquote":15,"uncompared margin-left:blockquote":15,"col(black-skip):b":15,"col(black-skip):i":15,"col(black-skip):u":15,"col(black-skip):ol":15,"uncompared padding-left:ol":15,"col(black-skip):img":15,"mt:h3 g=4 v=18.72":15,"uncompared margin-bottom:h3":15,"col(black-skip):main":15,"uncompared margin-right:main":15,"uncompared margin-left:main":15,"col(black-skip):article":15,"col(black-skip):table":15,"uncompared margin-right:table":15,"uncompared margin-left:table":15,"col(black-skip):tbody":15,"col(black-skip):tr":15,"uncompared padding-right:td":14,"uncompared padding-left:td":14,"mt:p g=4 v=20":12,"mt:p g=4 v=10":10}
+AUDIT pages relying on an exemption: 149 Page 1: Box model geometry(ref) Page 2: Margin collapsing (siblings)(ref) Page 3: Margin collapsing (parent-child)(ref) Page 4: Flexbox row, justify-content: space-between(ref) Page 5: Flexbox column, align-items: center(ref) Page 6: Absolute positioning(ref) Page 7: Z-index stacking(ref) Page 8: CSS custom properties with cascade override(ref) Page 9: :nth-child(2n+1) selector(ref) Page 10: Overflow hidden clipping(ref) Page 11: Inline text wrapping(ref) Page 12: Linear gradient background(ref) Page 13: calc() mixed units(ref) Page 14: Flexbox flex-grow distribution(ref) Seed_0_m0 Seed_1_m1 Seed_2_m2 Seed_3_m3 Seed_4_m4 Seed_5_m5 Seed_6_m6 Seed_7_m7 Seed_8_m8 Seed_9_m0 Seed_10_m1 Seed_11_m2 Seed_12_m3 Seed_13_m4 Seed_14_m5 Seed_15_m6 Seed_16_m7 Seed_17_m8 Seed_18_m0 Seed_19_m1 Seed_20_m2 Seed_21_m3 Seed_22_m4 Seed_23_m5 Seed_24_m6 Seed_25_m7
+  [PASS] 8. In-guest Vanta Lite verified: 149/150 DOM, 143/150 styles, 149/150 layout; 2000/2000 random + 200/200 deep ('Max depth') + size limit OK
+
+=== ALL REQUESTED SPIRALOS 1.9 TESTS PASSED ===
+EXIT 0
