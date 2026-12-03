@@ -1,0 +1,50 @@
+=== boot
+  [PASS] Both machines booted unchanged spiralos.img to desktop (59263/64000 non-zero pixels)!
+exit=0
+=== apps
+  [PASS] 1. Terminal & Shell (SpiralSh): executed 'ver' -> 'SpiralOS 1.0 on TabComp TC-32'
+  [PASS] 2. Window Manager: dragged, minimized, and restored window from Helix Taskbar
+  [PASS] 3. File Manager (SpiralFiles): created /home/note.txt (84 files on disk)
+  [PASS] 4. Text Editor (SpiralEdit): typed comment and saved /src/wm.sp to SpiralFS
+  [PASS] 5. Calculator (SpiralCalc): evaluated 125 * 4 + 50 + 7 = 557 (52 display glyph pixels)
+  [PASS] 6. Paint Program (SpiralPaint): painted stroke in framebuffer & saved 5376-byte /art/user.pic
+  [PASS] 7. Theme Engine & Editor (SpiralTheme): switched plain-text themes (wallpaper color 16 -> 48 -> 16)
+  [PASS] 8. Image Viewer (SpiralView): rendered .pic bitmap art in window
+  [PASS] 9. Game 1 (SpiralSnake): snake moved across playfield (100 playfield pixels updated)
+  [PASS] 10. Game 2 (SpiralBlocks): tetromino dropped, locked & scored (391 playfield pixels updated)
+  [PASS] Saved multi-application showcase screenshot to screenshots/apps_showcase.png
+exit=0
+=== spiralos-14
+  throw new AssertionError(obj);
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+exit=1
+=== spiralos-15
+  [PASS] 1. Build & Memory-Map Overlap Check: 74 VM regions (31 relocated buffers) verified pairwise disjoint; SPIR=122784B code + 6903B strings (2000B headroom)
+  throw new AssertionError(obj);
+AssertionError [ERR_ASSERTION]: Launcher should expose all 18 items
+exit=1
+=== spiralos-16
+  [PASS] 1. Loader Controls: corrupt refused ("Corrupt app: checksum mismatch"), v1 refused ("Unsupported older app format version"), 100x load/unload 0-byte leak (heap free 10910912 -> 10910912 B)
+SpiralOS 1.6 Suite FAILED: AssertionError [ERR_ASSERTION]: tabcomp: launcher[18] expected appId=20, got 0
+exit=1
+=== spiralos-161
+  [PASS] 1. ACPI S5 Shutdown: RSDP->RSDT->FADT->DSDT(\_S5_) wrote 0x3400 to PM1a(0x0604) & PM1b(0x0608), /home/s5test.txt ("acpi-ok") survived reboot; missing-_S5_ positive control halted cleanly (status=4, 0 reboots)
+  [PASS] 2. Notes & Edit Cursor-Follow Scroll: Notes [New] cleared buffer, 60 lines -> Notes(curRow=60, scroll=55), Edit(curRow=60, scroll=51)
+  [PASS] 3. Mouse Packet Sync & Diagnostic: bad byte resynced (drops 0->1, cursor +10/-6 intact), /home/mouse.log (21 B) logged raw packets
+  [PASS] 4. Game Settings: Klondike Draw 3 (24->21/3) & Deal #42 deterministic | Spider 2-suit (52/52/0/0) & 4-suit (26/26/26/26) | Blocks Lv5 (86 drops) > Lv1 (43 drops)
+exit=0
+=== spiralos-17
+  [PASS] 1. FAT12/16/32 + LFN vs Oracle & Independence: FAT12(3 files), FAT16(3 files+1MB), FAT32(3 files+1MB) | Jaccard(FAT=0.100, AUD=0.116, MOD=0.096, Z=0.057)
+  [PASS] 2. Disk Tray E2E on All 3 Machines: tabcomp=OK(extractFatFiles=18B) | hummingbird=OK(extractFatFiles=22B) | triton=OK(extractFatFiles=17B)
+  [PASS] 3. Device Honesty: ejected reports 'No disk', corrupt sector stays up, 4096-byte RAM & SpiralFS guard 0 bytes touched
+  [PASS] 4. Z-Machine v4/v5/v8 vs Independent Oracle: tabcomp:v4, tabcomp:v5, tabcomp:v8, triton:v4, triton:v5, triton:v8, hummingbird:v5, hummingbird:v8 (100% dynHash + screenHash match)
+exit=124
+=== spiralos-18
+SpiralOS 1.8 Suite FAILED: AssertionError [ERR_ASSERTION]: Expected 1000 lines in scrollback, got 4
+exit=1
+=== selfhost
+  [PASS] Part A: Unmodified self-hosting rebuild is a bit-for-bit fixed point (c783cabcf066a64fdfbf6e83...)
+  [PASS] Part B (TabComp TC-32): Edited /src/wm.sp -> Compiled -> Rebuilt -> Rebooted -> Title Bar Color=196 (1991 px visible)
+  [PASS] Part C (Hummingbird i586): Edited /src/wm.sp -> Compiled -> Rebuilt (FDC DMA) -> Rebooted -> Title Bar Color=196 (1991 px visible)
+  [PASS] Part D: Rebuilt 1.44 MB image hashes match bit-for-bit across TabComp & Hummingbird!
+exit=0
