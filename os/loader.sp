@@ -132,13 +132,18 @@ return &g_abi_state;
 int app_load_path(int path_str, int arg0) {
 g_loader_last_err = 0;
 w8(LOADER_ERR_BUF, 0);
+int from_shelf = 0; int fptr = 0; int fsz = 0;
+if (r8(path_str) == 47 && r8(path_str + 1) == 115 && r8(path_str + 2) == 104 && r8(path_str + 3) == 101 && r8(path_str + 4) == 108 && r8(path_str + 5) == 102) {
+fat_ensure_mounted(); fsz = fat_stat(path_str);
+if (fsz < 64) { loader_set_err("App not found"); return 0; }
+fptr = heap_alloc(fsz + 16);
+if (fptr == 0) { loader_set_err("Out of heap"); return 0; }
+fat_read_file(path_str, fptr, fsz); from_shelf = 1;
+} else {
 int idx = fs_find(path_str);
-if (idx < 0) {
-loader_set_err("App not found");
-return 0;
+if (idx < 0) { loader_set_err("App not found"); return 0; }
+fptr = fs_entry_data_ptr(idx); fsz = fs_entry_size(idx);
 }
-int fptr = fs_entry_data_ptr(idx);
-int fsz = fs_entry_size(idx);
 if (fsz < 64) {
 loader_set_err("Corrupt app: file too small");
 return 0;
@@ -222,6 +227,7 @@ w32(base + off, (OP_PUSH_U16 << 24) | (val & 0xFFFF));
 w32(base + off + 4, (OP_PUSH_HI << 24) | ((val >>> 16) & 0xFFFF));
 }
 }
+if (from_shelf != 0) heap_free(fptr);
 int init_off = r32(base + 0x28);
 if (init_off != 0) {
 app_abi_state_sync();
@@ -269,6 +275,7 @@ if (app_id == APP_FILES)     return "/apps/files.spir";
 if (app_id == APP_BUILD)     return "/apps/build.spir";
 if (app_id == APP_ZORK)      return "/apps/zork.spir";
 if (app_id == APP_TRACKER)   return "/apps/tracker.spir";
+if (app_id == APP_SCUMM) { if (fs_find("/apps/scumm.spir") >= 0) return "/apps/scumm.spir"; return "/shelf/scumm.spi"; }
 return 0;
 }
 int app_attach_to_win(int wid, int app_id, int arg0) {
@@ -398,4 +405,15 @@ w32(ABI_TABLE_ADDR + 75 * 4, fn_addr(audio_ch_set_step));
 w32(ABI_TABLE_ADDR + 76 * 4, fn_addr(audio_mix_render));
 w32(ABI_TABLE_ADDR + 77 * 4, fn_addr(audio_mix_submit));
 w32(ABI_TABLE_ADDR + 78 * 4, fn_addr(audio_tone));
+w32(ABI_TABLE_ADDR + 79 * 4, fn_addr(tv_create));
+w32(ABI_TABLE_ADDR + 80 * 4, fn_addr(tv_clear));
+w32(ABI_TABLE_ADDR + 81 * 4, fn_addr(tv_append_char));
+w32(ABI_TABLE_ADDR + 82 * 4, fn_addr(tv_append_line));
+w32(ABI_TABLE_ADDR + 83 * 4, fn_addr(tv_scroll_by));
+w32(ABI_TABLE_ADDR + 84 * 4, fn_addr(tv_draw));
+w32(ABI_TABLE_ADDR + 85 * 4, fn_addr(tv_mouse));
+w32(ABI_TABLE_ADDR + 86 * 4, fn_addr(tv_copy_sel));
+w32(ABI_TABLE_ADDR + 87 * 4, fn_addr(tv_save_transcript));
+w32(ABI_TABLE_ADDR + 88 * 4, fn_addr(tv_line_count));
+w32(ABI_TABLE_ADDR + 89 * 4, fn_addr(tv_set_sel));
 }

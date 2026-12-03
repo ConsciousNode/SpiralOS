@@ -1,10 +1,26 @@
-# SpiralOS 1.5 — One OS Image for Three Completely Different Machines
+# SpiralOS 1.8 — One OS Image for Three Completely Different Machines (and a Real Laptop)
 
 **Studio:** ConsciousNode SoftWorks · **Licence:** MIT  
 **Rules:** Xinu-style from-scratch architecture. Zero external dependencies, fully offline, no external assets, fonts, CDNs, or network calls.
 
 ---
 
+> **Where SpiralOS is now: 1.8.4 (2026-12-02).** The tree, `spiralos.img` (sha256 `a840c28e…`) and every page are 1.8.4, rebuilt here byte for byte from source. 1.6 to 1.8 were built by Gemini Neon and audited by Kehai Interim, with each spec committed before it was sent. Every round's delivery is kept as sent in `delivery-*/`, and every audit is in `audit/kehai-*/`.
+>
+> **1.8 "Full Send" (2026-12-01/02, [`SPEC-1.8.md`](SPEC-1.8.md)):** text you can keep, plus real network and sound cards.
+> - **A shared scrolling text view** for Zork and the shell: scrollback, select and copy, and saved transcripts.
+> - **Full PCI enumeration that follows bridges**, so cards behind PCI Express root ports are found. `lspci` lists the bus.
+> - **Two Ethernet drivers under one layer:** RTL8139, and the RTL8169 family, which includes the Toshiba's RTL8101E. On top sits a small IPv4 stack with ARP, DHCP and ICMP `ping`, and StudioNet now runs over Ethernet too. `ifconfig` shows the card.
+> - **Intel HD Audio**, with a safe default volume and a system master volume and mute (`vol`, `mute` in the shell).
+> - **Accepted after four fix rounds** ([`audit/kehai-1.8.4/AUDIT.md`](audit/kehai-1.8.4/AUDIT.md)). On QEMU's own virtual hardware, it got a real DHCP lease and pings over the RTL8139. HDA plays a tone that stops when told to, mute is silent, and volume reaches the samples, measured from QEMU's audio capture.
+> - **SCUMM moved out** into its own series of rounds ([`WISHLIST-1.9.md`](WISHLIST-1.9.md) §5). 1.8.3 left an honest start on `/shelf`: a ~40-opcode engine, an OPL2 synth and a full opcode table marking what's done and what's missing.
+>
+> **On Kham's Toshiba (real-hardware tests 9 and 10, [`audit/realhw/`](audit/realhw/)):** `lspci` lists the whole GM45/ICH9M bus, including the Wi-Fi card. The RTL8101E is driven: its MAC, a 100 Mb link, and frames received with no errors (transmit needs a router to test). The HDA codec doesn't come up on real hardware yet: it stays silent, with no runaway noise. Real-hardware audio and Wi-Fi are on the 1.9 wishlist. Zork I plays. Every bare-metal test so far has booted from one ancient 128 MB USB stick, known in the studio as "ya little shit".
+>
+> **1.7 "Bring Your Own" (2026-11-27, [`SPEC-1.7.md`](SPEC-1.7.md)):** a second disk (a FAT `/shelf` with a disk tray), the whole Z-machine (versions 4, 5, 7 and 8, plus Zork II and III), and real sound with a tracker. Accepted at 1.7.1 ([`audit/kehai-1.7.1/AUDIT.md`](audit/kehai-1.7.1/AUDIT.md)): all six findings from the 1.7 audit were fixed, and every test change made a test stricter.
+>
+> **1.6 "Open Shelf" (2026-11-25, [`SPEC-1.6.md`](SPEC-1.6.md)):** loadable apps, real RAM, and Zork I matching a reference interpreter on all three machines. Accepted at 1.6.1 ([`audit/kehai-1.6.1/AUDIT.md`](audit/kehai-1.6.1/AUDIT.md)). 1.6.1 also fixed `shutdown` restarting the Toshiba instead of powering it off (real-hardware test 8).
+>
 > **1.5 "Make It Real" (2026-11-16):** keyboard control throughout (launcher, window manager, every app), right-click menus, a shared clipboard, scrollbars, a much bigger shell (history, Tab completion, `cp`/`mv`/`rm`/`mkdir`), a real-time clock locked to the 100 Hz PIT, and a clean `shutdown` that saves your work. The whole OS still fits the 128 KB SPIR box, with 536 bytes to spare. Audited ([`audit/kehai-1.5/AUDIT.md`](audit/kehai-1.5/AUDIT.md)): the rebuild is byte-identical, all 15 suites pass, and a 360-program differential compiler fuzz found 0 disagreements. The delivery is kept as sent in [`delivery-1.5/`](delivery-1.5/).
 >
 > **1.5 on Kham's Toshiba (2026-11-16, [`audit/realhw/TEST6.md`](audit/realhw/TEST6.md)):** it boots, and nearly everything tried works: new folders and files, scrolling, the launcher. Two bugs are open. Space in Notes opens the Open dialog (root cause found: Notes registers its toolbar buttons before its text area). `shutdown` restarts the OS instead of halting (root cause not found yet). The build banner and a few version strings inside the image still say 1.4 or 1.2; the image itself is 1.5.
@@ -39,22 +55,22 @@ The lineage is direct. The studio built **Hummingbird** so KolibriOS could run i
 
 | File / Path | Description | Size |
 | :--- | :--- | :--- |
-| `index.html` | **Spiral Build Station** — Single-file IDE, compiler, dual live emulators (TabComp + Hummingbird connected via StudioNet), one-click 1.44 MB floppy `.img` & TabComp cartridge `.html` exporter, and automated §3 self-hosting demo. Its labels still say 1.4; `node tools/build.js` is the reference build | `1,003,152 B` |
-| `tabcomp.html` | Patched single-file **TabComp 1.3** adding `StudioNetNIC` (`0x0FFD40`), mouse MMIO (`0x0FFD08`), and SpiralOS disk boot hooks (`19/19` self-tests passing) | `1,435,167 B` |
-| `hummingbird.html` | Patched single-file **Hummingbird 1.1** adding `StudioNetNIC` (`0x02A0..0x02AF`, `IRQ 10`) and SpiralOS boot milestone tracking. Upstream [Hummingbird](https://github.com/ConsciousNode/Hummingbird) 1.3 now carries the StudioNet card too, but `tests/boot.js` needs this copy's milestone tracking | `453,812 B` |
-| `spiralos.img` | Unified **1.44 MB Bootable SpiralOS Floppy / Disk Image** (`2,880` sectors × `512 B`) that boots unchanged on TabComp, Hummingbird / real x86, and Triton (1.5; sha256 `51aee4b6…`) | `1,474,560 B` |
-| `triton/spiralos-triton.html` | **SpiralOS on Triton 3.1**: the balanced-ternary machine page. It embeds the 1.4 image (the page was frozen for 1.5) and has Import/Export buttons for `spiralos.img` | `1,004,542 B` |
-| `triton/spiralos-1.4.img` | Despite its name, a byte-identical copy of the current root `spiralos.img` (1.5): `tools/build.js` writes both | `1,474,560 B` |
+| `index.html` | **Spiral Build Station** — Single-file IDE, compiler, dual live emulators (TabComp + Hummingbird connected via StudioNet), one-click 1.44 MB floppy `.img` & TabComp cartridge `.html` exporter, and automated §3 self-hosting demo. Its labels still say 1.4; `node tools/build.js` is the reference build | `1,034,146 B` |
+| `tabcomp.html` | Patched single-file **TabComp 1.3** adding `StudioNetNIC` (`0x0FFD40`), mouse MMIO (`0x0FFD08`), and SpiralOS disk boot hooks (`19/19` self-tests passing) | `1,459,038 B` |
+| `hummingbird.html` | Patched single-file **Hummingbird 1.1** adding `StudioNetNIC` (`0x02A0..0x02AF`, `IRQ 10`) and SpiralOS boot milestone tracking. Upstream [Hummingbird](https://github.com/ConsciousNode/Hummingbird) 1.3 now carries the StudioNet card too, but `tests/boot.js` needs this copy's milestone tracking | `527,730 B` |
+| `spiralos.img` | Unified **1.44 MB Bootable SpiralOS Floppy / Disk Image** (`2,880` sectors × `512 B`) that boots unchanged on TabComp, Hummingbird / real x86, and Triton (1.8.4; sha256 `a840c28e…`) | `1,474,560 B` |
+| `triton/spiralos-triton.html` | **SpiralOS on Triton 3.1**: the balanced-ternary machine page. It embeds the 1.4 image (the page was frozen for 1.5) and has Import/Export buttons for `spiralos.img` | `1,033,664 B` |
+| `triton/spiralos-1.4.img` | Despite its name, a byte-identical copy of the current root `spiralos.img` (1.8.4): `tools/build.js` writes both | `1,474,560 B` |
 | `core/core_triton.js` | Native **Triton 3.1 Core** generator (balanced-ternary guest assembly, `core_triton.asm`) | `10,836` trytes (1.5 build) |
 | `core/core_tc32.js` | Native **TabComp TC-32 Core** machine-code generator (`1,601` words) | `6,404 B` (binary) |
 | `core/core_x86.js` | Native **Hummingbird x86 Core** generator (`512 B` 16-bit Real Mode BIOS bootloader + 32-bit Protected Mode kernel & VM interpreter) | `11,582 B` (binary) |
 | `core/x86_asm.js` | Symbolic 16/32-bit x86 machine-code assembler helper | `13,422 B` |
 | `compiler/spiralc.js` | Stage 0 **SpiralC** compiler (`.sp` → `SPIR` portable VM bytecode) | `39,230 B` |
 | `compiler/spiralfs.js` | **SpiralFS** block filesystem formatter, reader, and writer (`Sectors 320..1919`, 768 KB) | `7,275 B` |
-| `os/*.sp` | Complete SpiralOS kernel, SpiralFS driver, StudioNet stack, Theme Engine, Window Manager, Self-Hosting Compiler, and Desktop Applications in Spiral Language (10 files). They compile into one 128 KB `SPIR` image | `272,567 B` |
+| `os/*.sp`, `os/apps/*.sp` | Complete SpiralOS kernel, SpiralFS driver, StudioNet stack, Theme Engine, Window Manager, Self-Hosting Compiler, and Desktop Applications in Spiral Language (38 files). They compile into one 128 KB `SPIR` image | `495,681 B` |
 | `themes/*.thm` | 4 plain-text editable desktop themes (`spiral.thm`, `amber.thm`, `oberon.thm`, `jade.thm`) | `1,075 B` |
 | `tools/build.js` | Command-line build script producing `spiralos.img` (and its `triton/` copy) from source | `22,478 B` |
-| `tests/*.js` | Headless Node.js verification suites plus the shared `harness.js` | `17 suites` |
+| `tests/*.js` | Headless Node.js verification suites plus the shared `harness.js` | `30 files` |
 | `screenshots/*.png` | Real renderer PNG screenshots captured during headless test runs and audits | `13 PNGs` |
 
 ---
@@ -75,6 +91,7 @@ node tests/apps.js         # Scripted input verification across all desktop appl
 node tests/net.js          # TabComp <-> Hummingbird StudioNet Chat, SSP File Beam & Web
 node tests/determinism.js  # Bit-identical determinism & TabComp 19/19 regression suite
 node tests/spiralos-15.js  # The 1.5 feature suite, with positive controls
+node tests/spiralos-18.js  # The 1.8 suite: text view, PCI, NICs, IPv4, HDA, positive controls
 ```
 
 The full set run in the 1.5 audit (15 suites, logs included) is listed in [`audit/kehai-1.5/AUDIT.md`](audit/kehai-1.5/AUDIT.md).
@@ -83,3 +100,4 @@ The full set run in the 1.5 audit (15 suites, logs included) is listed in [`audi
 - Open **`index.html`** ("Spiral Build Station") to run both machines side-by-side connected via StudioNet, edit `/src/*.sp` or `/themes/*.thm` live, run the one-click §3 Self-Hosting Demo, or export `spiralos.img` and standalone TabComp cartridges.
 - Or open **`hummingbird.html`** and **`tabcomp.html`** in two separate browser tabs, load `spiralos.img` into each, and chat or beam files between tabs over `BroadcastChannel("studionet-v1")`.
 - Or open **`triton/spiralos-triton.html`** to boot SpiralOS on the balanced-ternary Triton 3.1.
+- Or write `spiralos.img` to a USB stick (Rufus works) and boot a real PC in Legacy BIOS mode. It's been tested on a Core 2 Duo–era Toshiba laptop; see [`audit/realhw/`](audit/realhw/).

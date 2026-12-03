@@ -588,6 +588,10 @@ function buildStage2Loader(pmBiosWriteRetAddr, readRangeAddr = buildBootSector()
 function buildProtectedModeCore(opts = {}) {
   const x = new X86Builder(0x00008000);
   x.orRegImm32 = (reg, imm) => { x.u8(0x81); x.modrm(3, 1, reg); x.u32(imm); };
+  x.xorRegImm32 = (reg, imm) => { x.u8(0x81); x.modrm(3, 6, reg); x.u32(imm); };
+  x.addRegMem32 = (dst, base, disp = 0) => { x.u8(0x03); x.memRegDisp(dst, base, disp); };
+  x.orRegMem32  = (dst, base, disp = 0) => { x.u8(0x0B); x.memRegDisp(dst, base, disp); };
+  x.cmpRegMem32 = (dst, base, disp = 0) => { x.u8(0x3B); x.memRegDisp(dst, base, disp); };
 
   // Scratch RAM addresses at 0x00007000:
   const ADDR_VM_FP       = 0x7000;
@@ -605,6 +609,15 @@ function buildProtectedModeCore(opts = {}) {
   const ADDR_HAS_FDC     = 0x7034;
   const ADDR_HAS_SB16    = 0x703C;
   const ADDR_VM_RAM_SIZE = 0x7038;
+  const ADDR_VBE_PCI_HDL = 0x7040;
+  const ADDR_PCI_COUNT   = 0x3000;
+  const ADDR_PCI_TABLE   = 0x3010;
+  const ADDR_PCI_Q       = 0x3F00;
+  const ADDR_HDA_MMIO    = 0x7060;
+  const ADDR_HDA_RATE    = 0x7064;
+  const ADDR_HDA_BDL     = 0x7068;
+  const ADDR_HDA_PCM     = 0x706C;
+  const ADDR_HDA_FLAGS   = 0x7070;
 
   // ==========================================================================
   // 1. 32-Bit Protected Mode Entry (0x00008000)
@@ -1001,6 +1014,13 @@ function buildProtectedModeCore(opts = {}) {
   x.movRegImm32(R.EAX, 0x56); x.outDxAl();
   x.movRegImm32(R.EAX, 0x22); x.outDxAl();
   x.label("no_sb16_card");
+  // Clear HDA runtime handoff block and enumerate all PCI buses/bridges
+  x.xorRegReg32(R.EBX, R.EBX);
+  x.movMemImm32(R.EBX, ADDR_HDA_MMIO, 0);
+  x.movMemImm32(R.EBX, ADDR_HDA_RATE, 0);
+  x.movMemImm32(R.EBX, ADDR_HDA_FLAGS, 0);
+  x.movMemImm32(R.EBX, ADDR_VBE_PCI_HDL, -1);
+  x.callLabel("sub_pci_enum");
 
   // Reprogram 8259A Master & Slave PICs (vectors 0x20..0x27 and 0x28..0x2F, unmask IRQ0 timer)
   // KEHAI REAL-HW FIX 3: remember the BIOS's PIC masks so BIOS calls made after the remap
@@ -1089,8 +1109,19 @@ function buildProtectedModeCore(opts = {}) {
 
   x.movRegLabel32(R.ESI, "embedded_palette");
   x.movRegImm32(R.EDI, 0x002FFA00);
-  x.movRegImm32(R.ECX, 768 >>> 2);
+  x.movRegImm32(R.ECX, 48 >>> 2);
   x.repMovsd();
+  x.movRegImm32(R.ECX, 16);
+  x.label("pal_gen_lp");
+  x.cmpRegImm32(R.ECX, 256);
+  x.jgeLabel("pal_gen_dn");
+  x.movRegReg32(R.EAX, R.ECX); x.movRegImm32(R.EBX, 37); x.imulRegReg32(R.EAX, R.EBX); x.movMemReg8(R.EDI, 0, R.EAX);
+  x.movRegReg32(R.EAX, R.ECX); x.movRegImm32(R.EBX, 73); x.imulRegReg32(R.EAX, R.EBX); x.movMemReg8(R.EDI, 1, R.EAX);
+  x.movRegReg32(R.EAX, R.ECX); x.movRegImm32(R.EBX, 139); x.imulRegReg32(R.EAX, R.EBX); x.movMemReg8(R.EDI, 2, R.EAX);
+  x.addRegImm32(R.EDI, 3);
+  x.addRegImm32(R.ECX, 1);
+  x.jmpLabel("pal_gen_lp");
+  x.label("pal_gen_dn");
 
   // Initialize VM state & scratch variables
   x.xorRegReg32(R.EBX, R.EBX);
@@ -1663,10 +1694,12 @@ function buildProtectedModeCore(opts = {}) {
 
   x.andRegImm32(R.EBX, 0xFFFF);
 
-  for (let s = 0; s <= 27; s++) {
-    x.cmpRegImm32(R.EBX, s);
-    x.jeLabel("sys_" + String(s).padStart(2, "0"));
-  }
+  x.cmpRegImm32(R.EBX, 34);
+  x.jaLabel("sys_bad_num");
+  x.movRegLabel32(R.EAX, "sys_table");
+  x.movRegSib32(R.EAX, R.EAX, R.EBX, 2, 0);
+  x.jmpReg32(R.EAX);
+  x.label("sys_bad_num");
   x.movRegImm32(R.EAX, -1);
 
   x.label("sys_push_eax");
@@ -2882,13 +2915,13 @@ function buildProtectedModeCore(opts = {}) {
   x.movRegImm32(R.EAX, -1);
   x.jmpLabel("sys_push_eax");
 
-  // SYS 26: AUDIO_INFO(cmd)
+  // SYS 26: AUDIO_INFO(cmd) — SB16 first, then HDA (returns real HDA rate for cmd 0 and 1)
   x.label("sys_26");
   x.xorRegReg32(R.EDX, R.EDX);
+  x.movRegSib32(R.EBX, R.EBP, R.EDI, 0, 0);
   x.movRegMem32(R.EAX, R.EDX, ADDR_HAS_SB16);
   x.cmpRegImm32(R.EAX, 0);
-  x.jeLabel("sys_push_eax");
-  x.movRegSib32(R.EBX, R.EBP, R.EDI, 0, 0);
+  x.jeLabel("a26_try_hda");
   x.cmpRegImm32(R.EBX, 0);
   x.jeLabel("a26_caps");
   x.cmpRegImm32(R.EBX, 1);
@@ -2900,13 +2933,25 @@ function buildProtectedModeCore(opts = {}) {
   x.label("a26_caps"); x.movRegImm32(R.EAX, 7); x.jmpLabel("sys_push_eax");
   x.label("a26_rate"); x.movRegImm32(R.EAX, 22050); x.jmpLabel("sys_push_eax");
   x.label("a26_cap");  x.movRegImm32(R.EAX, 4096); x.jmpLabel("sys_push_eax");
+  x.label("a26_try_hda");
+  x.movRegMem32(R.EAX, R.EDX, ADDR_HDA_RATE);
+  x.cmpRegImm32(R.EAX, 0);
+  x.jeLabel("sys_push_eax");
+  x.cmpRegImm32(R.EBX, 0);
+  x.jeLabel("a26_caps");
+  x.cmpRegImm32(R.EBX, 1);
+  x.jeLabel("a26_rate");
+  x.cmpRegImm32(R.EBX, 3);
+  x.jeLabel("a26_cap");
+  x.xorRegReg32(R.EAX, R.EAX);
+  x.jmpLabel("sys_push_eax");
 
-  // SYS 27: AUDIO_WRITE(src_vm_ptr, num_frames) -> SB16 16-bit Stereo DMA (8237 Ch 5 + DSP 0xB0)
+  // SYS 27: AUDIO_WRITE(src_vm_ptr, num_frames) -> SB16 first, else HDA with 16.16 linear resampler
   x.label("sys_27");
   x.xorRegReg32(R.EDX, R.EDX);
   x.movRegMem32(R.EAX, R.EDX, ADDR_HAS_SB16);
   x.cmpRegImm32(R.EAX, 0);
-  x.jeLabel("a27_absent");
+  x.jeLabel("a27_try_hda");
   x.pushReg32(R.ESI);
   x.pushReg32(R.EDI);
   x.movRegSib32(R.ESI, R.EBP, R.EDI, 0, 0);
@@ -2949,8 +2994,706 @@ function buildProtectedModeCore(opts = {}) {
   x.popReg32(R.ESI);
   x.xorRegReg32(R.EAX, R.EAX);
   x.jmpLabel("sys_push_eax");
+  x.label("a27_try_hda");
+  x.movRegMem32(R.EAX, R.EDX, ADDR_HDA_RATE);
+  x.cmpRegImm32(R.EAX, 0);
+  x.jeLabel("a27_absent");
+  // Resample 22050 Hz stereo 16-bit LE at (EBP + arg0, arg1 frames) -> ADDR_HDA_RATE into ADDR_HDA_PCM
+  x.pushReg32(R.ESI);
+  x.pushReg32(R.EDI);
+  x.movRegSib32(R.ESI, R.EBP, R.EDI, 0, 0);
+  x.addRegReg32(R.ESI, R.EBP);              // ESI = src phys
+  x.movRegSib32(R.ECX, R.EBP, R.EDI, 0, 4); // ECX = num_frames
+  x.cmpRegImm32(R.ECX, 0);
+  x.jleLabel("a27_hda_stop");
+  x.cmpRegImm32(R.ECX, 2048);
+  x.jleLabel("a27_hda_cnt_ok");
+  x.movRegImm32(R.ECX, 2048);
+  x.label("a27_hda_cnt_ok");
+  x.pushReg32(R.ECX); // [esp] = num_frames
+  // Compute out_frames = (num_frames * rate) / 22050
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.movRegMem32(R.EAX, R.EDX, ADDR_HDA_RATE);
+  x.imulRegReg32(R.EAX, R.ECX);
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.movRegImm32(R.EBX, 22050);
+  x.u8(0xF7); x.modrm(3, 6, R.EBX); // div ebx -> EAX = out_frames
+  x.pushReg32(R.EAX); // [esp] = out_frames, [esp+4] = num_frames
+  // Compute step_fp = (22050 << 16) / rate
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.movRegMem32(R.EBX, R.EDX, ADDR_HDA_RATE);
+  x.movRegImm32(R.EAX, 22050 * 65536);
+  x.u8(0xF7); x.modrm(3, 6, R.EBX); // div ebx -> EAX = step_fp
+  x.pushReg32(R.EAX); // [esp] = step_fp, [esp+4] = out_frames, [esp+8] = num_frames
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.movRegMem32(R.EDI, R.EDX, ADDR_HDA_PCM); // EDI = dst phys
+  x.xorRegReg32(R.EBX, R.EBX);               // EBX = pos_fp (16.16)
+  x.movRegMem32(R.ECX, R.ESP, 4);            // ECX = out_frames remaining
+  x.label("hda_rs_lp");
+  x.cmpRegImm32(R.ECX, 0);
+  x.jleLabel("hda_rs_done");
+  x.pushReg32(R.ECX);
+  // idx = pos_fp >>> 16, frac = pos_fp & 0xFFFF
+  x.movRegReg32(R.EAX, R.EBX);
+  x.shrRegImm(R.EAX, 16);
+  x.movRegMem32(R.EDX, R.ESP, 12); // num_frames
+  x.subRegImm32(R.EDX, 1);         // max_idx = num_frames - 1
+  x.cmpRegReg32(R.EAX, R.EDX);
+  x.jleLabel("hda_rs_idx_ok");
+  x.movRegReg32(R.EAX, R.EDX);
+  x.label("hda_rs_idx_ok");
+  // next_idx = (idx < max_idx) ? idx + 1 : max_idx
+  x.movRegReg32(R.ECX, R.EAX);
+  x.cmpRegReg32(R.ECX, R.EDX);
+  x.jgeLabel("hda_rs_nidx_ok");
+  x.addRegImm32(R.ECX, 1);
+  x.label("hda_rs_nidx_ok");
+  // Interpolate Left (off=0) then Right (off=2) in 2-pass loop
+  x.shlRegImm(R.EAX, 2);
+  x.shlRegImm(R.ECX, 2);
+  x.pushReg32(R.EAX); x.pushReg32(R.ECX);
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.pushReg32(R.EDX); // [esp]=pass(0,1), [esp+4]=nidx*4, [esp+8]=idx*4
+  x.label("hda_ch_lp");
+  x.movRegMem32(R.EAX, R.ESP, 8);
+  x.movRegMem32(R.ECX, R.ESP, 4);
+  x.u8(0x0F); x.u8(0xBF); x.memSib(R.EDX, R.ESI, R.EAX, 0, 0);
+  x.u8(0x0F); x.u8(0xBF); x.memSib(R.EAX, R.ESI, R.ECX, 0, 0);
+  x.subRegReg32(R.EAX, R.EDX);
+  x.movRegReg32(R.ECX, R.EBX); x.andRegImm32(R.ECX, 0xFFFF);
+  x.imulRegReg32(R.EAX, R.ECX); x.sarRegImm(R.EAX, 16);
+  x.addRegReg32(R.EAX, R.EDX);
+  x.u8(0x66); x.movMemReg32(R.EDI, 0, R.EAX);
+  x.addRegImm32(R.EDI, 2);
+  x.popReg32(R.EDX);
+  x.cmpRegImm32(R.EDX, 0);
+  x.jneLabel("hda_ch_dn");
+  x.popReg32(R.ECX); x.popReg32(R.EAX);
+  x.addRegImm32(R.EAX, 2); x.addRegImm32(R.ECX, 2);
+  x.pushReg32(R.EAX); x.pushReg32(R.ECX);
+  x.movRegImm32(R.EDX, 1); x.pushReg32(R.EDX);
+  x.jmpLabel("hda_ch_lp");
+  x.label("hda_ch_dn");
+  x.addRegImm32(R.ESP, 8);
+  x.popReg32(R.ECX);
+  x.addRegMem32(R.EBX, R.ESP, 0); // pos_fp += step_fp
+  x.subRegImm32(R.ECX, 1);
+  x.jmpLabel("hda_rs_lp");
+  x.label("hda_rs_done");
+  x.popReg32(R.EAX); // discard step_fp
+  x.popReg32(R.ECX); // ECX = out_frames
+  x.shlRegImm(R.ECX, 2); // ECX = out_bytes
+  // Update 2-entry BDL (HDA 1.0a §3.3.37: SD0LVI=1 requires >=2 valid entries)
+  x.cmpRegImm32(R.ECX, 8);
+  x.jgeLabel("hda_len_ok");
+  x.movRegImm32(R.ECX, 8);
+  x.label("hda_len_ok");
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.movRegMem32(R.EBX, R.EDX, ADDR_HDA_BDL);
+  x.movRegMem32(R.EAX, R.EDX, ADDR_HDA_PCM);
+  x.movRegReg32(R.EDI, R.ECX); x.shrRegImm(R.EDI, 3); x.shlRegImm(R.EDI, 2); // half (frame-aligned)
+  x.movRegReg32(R.ESI, R.ECX); x.subRegReg32(R.ESI, R.EDI);                  // rem
+  x.movMemReg32(R.EBX, 0, R.EAX);  x.movMemImm32(R.EBX, 4, 0);  x.movMemReg32(R.EBX, 8, R.EDI);
+  x.addRegReg32(R.EAX, R.EDI);
+  x.movMemReg32(R.EBX, 16, R.EAX); x.movMemImm32(R.EBX, 20, 0); x.movMemReg32(R.EBX, 24, R.ESI);
+  x.movRegMem32(R.EAX, R.EDX, ADDR_HDA_FLAGS);
+  x.andRegImm32(R.EAX, 1);
+  x.xorRegImm32(R.EAX, 1); // IOC = 1 unless flag bit 0 set
+  x.movMemReg32(R.EBX, 12, R.EAX);
+  x.movMemReg32(R.EBX, 28, R.EAX);
+  // Program SD0 at ADDR_HDA_MMIO (dynamic mmio + 0x80 + ISS*0x20)
+  x.movRegMem32(R.ESI, R.EDX, ADDR_HDA_MMIO);
+  x.movRegReg32(R.EAX, R.ESI);
+  x.callLabel("sub_acpi_map_page");
+  x.movMemImm32(R.ESI, 0x00, 0x1C100000); // stop RUN, clear SD0STS W1C, keep STRM=1
+  x.movMemReg32(R.ESI, 0x08, R.ECX);      // SD0CBL = out_bytes
+  x.movMemImm32(R.ESI, 0x0C, 1);          // SD0LVI = 1 (2 entries: BDL[0], BDL[1])
+  x.movMemReg32(R.ESI, 0x18, R.EBX);      // SD0BDLPL = bdl_phys
+  x.movMemImm32(R.ESI, 0x1C, 0);          // SD0BDLPU = 0
+  x.movMemImm32(R.ESI, 0x00, 0x00100006); // STRM=1 | IOCE | RUN
+  x.popReg32(R.EAX); // return num_frames
+  x.popReg32(R.EDI);
+  x.popReg32(R.ESI);
+  x.jmpLabel("sys_push_eax");
+
+  x.label("a27_hda_stop");
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.movRegMem32(R.ESI, R.EDX, ADDR_HDA_MMIO);
+  x.movRegReg32(R.EAX, R.ESI);
+  x.callLabel("sub_acpi_map_page");
+  x.movMemImm32(R.ESI, 0x00, 0x00100000); // clear RUN bit, keep STRM=1 & preserve BCIS
+  x.jmpLabel("a27_done_zero");
+
   x.label("a27_absent");
   x.movRegImm32(R.EAX, -1);
+  x.jmpLabel("sys_push_eax");
+
+  // --------------------------------------------------------------------------
+  // PCI Configuration Mechanism #1 Helpers & Bus/Bridge Enumeration
+  // --------------------------------------------------------------------------
+  // sub_pci_rd32: EAX = (bus<<16)|(dev<<11)|(fn<<8)|(reg&0xFC) -> returns EAX
+  x.label("sub_pci_rd32");
+  x.orRegImm32(R.EAX, 0x80000000);
+  x.movRegImm32(R.EDX, 0x0CF8);
+  x.outDxEax();
+  x.movRegImm32(R.EDX, 0x0CFC);
+  x.inEaxDx();
+  x.ret();
+
+  // sub_pci_wr32: EAX = cfg_addr, EBX = val
+  x.label("sub_pci_wr32");
+  x.orRegImm32(R.EAX, 0x80000000);
+  x.movRegImm32(R.EDX, 0x0CF8);
+  x.outDxEax();
+  x.movRegReg32(R.EAX, R.EBX);
+  x.movRegImm32(R.EDX, 0x0CFC);
+  x.outDxEax();
+  x.ret();
+
+  // sub_pci_enum: BFS over PCI buses starting at bus 0, following Header Type 1 bridges
+  x.label("sub_pci_enum");
+  x.pushReg32(R.EBX); x.pushReg32(R.ECX); x.pushReg32(R.EDX); x.pushReg32(R.ESI); x.pushReg32(R.EDI);
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.movMemImm32(R.EDX, ADDR_PCI_COUNT, 0);
+  x.movMemImm32(R.EDX, ADDR_PCI_Q, 0);       // q[0] = bus 0
+  x.movMemImm32(R.EDX, ADDR_PCI_Q + 0xF0, 0);// q_head = 0
+  x.movMemImm32(R.EDX, ADDR_PCI_Q + 0xF4, 1);// q_tail = 1
+  x.label("pci_bus_lp");
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.movRegMem32(R.ESI, R.EDX, ADDR_PCI_Q + 0xF0);
+  x.cmpRegMem32(R.ESI, R.EDX, ADDR_PCI_Q + 0xF4);
+  x.jgeLabel("pci_enum_done");
+  x.movzxRegMem8(R.ECX, R.ESI, ADDR_PCI_Q);  // ECX = cur_bus
+  x.addRegImm32(R.ESI, 1);
+  x.movMemReg32(R.EDX, ADDR_PCI_Q + 0xF0, R.ESI);
+  x.xorRegReg32(R.ESI, R.ESI);               // ESI = dev (0..31)
+  x.label("pci_dev_lp");
+  x.cmpRegImm32(R.ESI, 32);
+  x.jgeLabel("pci_bus_lp");
+  // Check fn 0 vendor
+  x.movRegReg32(R.EAX, R.ECX); x.shlRegImm(R.EAX, 16);
+  x.movRegReg32(R.EBX, R.ESI); x.shlRegImm(R.EBX, 11);
+  x.orRegReg32(R.EAX, R.EBX);
+  x.callLabel("sub_pci_rd32");
+  x.andRegImm32(R.EAX, 0xFFFF);
+  x.cmpRegImm32(R.EAX, 0xFFFF);
+  x.jeLabel("pci_next_dev");
+  // Check multi-function bit at reg 0x0C
+  x.movRegReg32(R.EAX, R.ECX); x.shlRegImm(R.EAX, 16);
+  x.movRegReg32(R.EBX, R.ESI); x.shlRegImm(R.EBX, 11);
+  x.orRegReg32(R.EAX, R.EBX); x.orRegImm32(R.EAX, 0x0C);
+  x.callLabel("sub_pci_rd32");
+  x.shrRegImm(R.EAX, 16);
+  x.andRegImm32(R.EAX, 0x80);
+  x.movRegImm32(R.EDI, 1);
+  x.cmpRegImm32(R.EAX, 0);
+  x.jeLabel("pci_fn_lim_ok");
+  x.movRegImm32(R.EDI, 8);
+  x.label("pci_fn_lim_ok");
+  x.pushReg32(R.EDI); // [esp] = max_fn
+  x.xorRegReg32(R.EDI, R.EDI); // EDI = fn
+  x.label("pci_fn_lp");
+  x.cmpRegMem32(R.EDI, R.ESP, 0);
+  x.jgeLabel("pci_fn_done");
+  // Base cfg addr for (bus=ECX, dev=ESI, fn=EDI)
+  x.movRegReg32(R.EAX, R.ECX); x.shlRegImm(R.EAX, 16);
+  x.movRegReg32(R.EBX, R.ESI); x.shlRegImm(R.EBX, 11);
+  x.orRegReg32(R.EAX, R.EBX);
+  x.movRegReg32(R.EBX, R.EDI); x.shlRegImm(R.EBX, 8);
+  x.orRegReg32(R.EAX, R.EBX);
+  x.pushReg32(R.EAX); // [esp] = cfg_base
+  x.callLabel("sub_pci_rd32");
+  x.movRegReg32(R.EBX, R.EAX);
+  x.andRegImm32(R.EBX, 0xFFFF);
+  x.cmpRegImm32(R.EBX, 0xFFFF);
+  x.jeLabel("pci_fn_skip");
+  // Allocate slot if count < 48
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.movRegMem32(R.EBX, R.EDX, ADDR_PCI_COUNT);
+  x.cmpRegImm32(R.EBX, 48);
+  x.jgeLabel("pci_fn_skip");
+  x.pushReg32(R.EBX); // [esp] = slot_idx, [esp+4] = cfg_base
+  x.shlRegImm(R.EBX, 6);
+  x.addRegImm32(R.EBX, ADDR_PCI_TABLE);
+  x.movMemReg32(R.EBX, 4, R.EAX); // +0x04 = vendor/device
+  // +0x00 = (bus<<16)|(dev<<8)|fn
+  x.movRegReg32(R.EAX, R.ECX); x.shlRegImm(R.EAX, 16);
+  x.movRegReg32(R.EDX, R.ESI); x.shlRegImm(R.EDX, 8);
+  x.orRegReg32(R.EAX, R.EDX); x.orRegReg32(R.EAX, R.EDI);
+  x.movMemReg32(R.EBX, 0, R.EAX);
+  // +0x08 = class_rev
+  x.movRegMem32(R.EAX, R.ESP, 4); x.orRegImm32(R.EAX, 0x08);
+  x.callLabel("sub_pci_rd32");
+  x.movMemReg32(R.EBX, 8, R.EAX);
+  // Check if VGA display controller (class 03, sub 00) -> save VBE PCI handle
+  x.shrRegImm(R.EAX, 16);
+  x.cmpRegImm32(R.EAX, 0x0300);
+  x.jneLabel("pci_not_vga");
+  x.movRegMem32(R.EAX, R.ESP, 0);
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.movMemReg32(R.EDX, ADDR_VBE_PCI_HDL, R.EAX);
+  x.label("pci_not_vga");
+  // +0x0C = (hdr_type<<16) | irq_pin_line
+  x.movRegMem32(R.EAX, R.ESP, 4); x.orRegImm32(R.EAX, 0x0C);
+  x.callLabel("sub_pci_rd32");
+  x.andRegImm32(R.EAX, 0x007F0000);
+  x.pushReg32(R.EAX); // [esp] = hdr_type<<16
+  x.movRegMem32(R.EAX, R.ESP, 8); x.orRegImm32(R.EAX, 0x3C);
+  x.callLabel("sub_pci_rd32");
+  x.andRegImm32(R.EAX, 0xFFFF);
+  x.orRegMem32(R.EAX, R.ESP, 0);
+  x.movMemReg32(R.EBX, 12, R.EAX);
+  x.popReg32(R.EAX); // EAX = hdr_type<<16
+  // If header type 1 (PCI-to-PCI bridge), follow secondary bus (unless pciBus0Only)
+  x.cmpRegImm32(R.EAX, 0x00010000);
+  x.jneLabel("pci_bars_6");
+  if (!opts.pciBus0Only) {
+    x.movRegMem32(R.EAX, R.ESP, 4); x.orRegImm32(R.EAX, 0x18);
+    x.callLabel("sub_pci_rd32");
+    x.shrRegImm(R.EAX, 8); x.andRegImm32(R.EAX, 0xFF);
+    x.cmpRegImm32(R.EAX, 0);
+    x.jeLabel("pci_bars_2");
+    x.xorRegReg32(R.EDX, R.EDX);
+    x.pushReg32(R.ECX);
+    x.movRegMem32(R.ECX, R.EDX, ADDR_PCI_Q + 0xF4);
+    x.cmpRegImm32(R.ECX, 64);
+    x.jgeLabel("pci_q_full");
+    x.movMemReg8(R.ECX, ADDR_PCI_Q, R.EAX);
+    x.addRegImm32(R.ECX, 1);
+    x.movMemReg32(R.EDX, ADDR_PCI_Q + 0xF4, R.ECX);
+    x.label("pci_q_full");
+    x.popReg32(R.ECX);
+  }
+  x.label("pci_bars_2");
+  x.movRegImm32(R.EDX, 2);
+  x.jmpLabel("pci_bars_go");
+  x.label("pci_bars_6");
+  x.movRegImm32(R.EDX, 6);
+  x.label("pci_bars_go");
+  // Size BARs 0..EDX-1 via standard write-all-ones sizing
+  x.pushReg32(R.ECX); x.pushReg32(R.ESI); x.pushReg32(R.EDI);
+  x.movRegReg32(R.ECX, R.EDX); // bar count
+  x.xorRegReg32(R.ESI, R.ESI); // bar idx 0..5
+  x.label("pci_bar_lp");
+  x.cmpRegReg32(R.ESI, R.ECX);
+  x.jgeLabel("pci_bar_done");
+  x.movRegReg32(R.EDI, R.ESI); x.shlRegImm(R.EDI, 2); // bar_off = b*4
+  x.movRegMem32(R.EAX, R.ESP, 16); // cfg_base
+  x.addRegImm32(R.EAX, 0x10); x.addRegReg32(R.EAX, R.EDI);
+  x.pushReg32(R.EAX); // [esp] = bar_cfg_addr
+  x.callLabel("sub_pci_rd32");
+  x.movSibReg32(R.EBX, R.EDI, 0, 0x10, R.EAX); // record.bar[b] = orig
+  x.pushReg32(R.EAX); // [esp] = orig
+  x.pushReg32(R.EBX);
+  x.movRegMem32(R.EAX, R.ESP, 8);
+  x.movRegImm32(R.EBX, 0xFFFFFFFF);
+  x.callLabel("sub_pci_wr32");
+  x.movRegMem32(R.EAX, R.ESP, 8);
+  x.callLabel("sub_pci_rd32");
+  x.pushReg32(R.EAX); // [esp] = mask
+  x.movRegMem32(R.EAX, R.ESP, 12);
+  x.movRegMem32(R.EBX, R.ESP, 8); // orig
+  x.callLabel("sub_pci_wr32");
+  x.popReg32(R.EAX); // mask
+  x.popReg32(R.EBX); // record ptr
+  x.popReg32(R.EDX); // orig
+  x.addRegImm32(R.ESP, 4); // discard bar_cfg_addr
+  x.cmpRegImm32(R.EAX, 0); x.jeLabel("pci_bar_sz0");
+  x.cmpRegImm32(R.EAX, 0xFFFFFFFF); x.jeLabel("pci_bar_sz0");
+  x.andRegImm32(R.EDX, 1);
+  x.cmpRegImm32(R.EDX, 0);
+  x.jneLabel("pci_bar_io");
+  x.andRegImm32(R.EAX, 0xFFFFFFF0);
+  x.u8(0xF7); x.modrm(3, 2, R.EAX); // not eax
+  x.addRegImm32(R.EAX, 1);
+  x.jmpLabel("pci_bar_st");
+  x.label("pci_bar_io");
+  x.andRegImm32(R.EAX, 0xFFFFFFFC);
+  x.u8(0xF7); x.modrm(3, 2, R.EAX);
+  x.addRegImm32(R.EAX, 1);
+  x.andRegImm32(R.EAX, 0xFFFF);
+  x.jmpLabel("pci_bar_st");
+  x.label("pci_bar_sz0");
+  x.xorRegReg32(R.EAX, R.EAX);
+  x.label("pci_bar_st");
+  x.movSibReg32(R.EBX, R.EDI, 0, 0x28, R.EAX); // record.size[b] = size
+  x.addRegImm32(R.ESI, 1);
+  x.jmpLabel("pci_bar_lp");
+  x.label("pci_bar_done");
+  x.popReg32(R.EDI); x.popReg32(R.ESI); x.popReg32(R.ECX);
+  x.popReg32(R.EAX); // slot_idx
+  x.addRegImm32(R.EAX, 1);
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.movMemReg32(R.EDX, ADDR_PCI_COUNT, R.EAX);
+  x.label("pci_fn_skip");
+  x.addRegImm32(R.ESP, 4); // discard cfg_base
+  x.addRegImm32(R.EDI, 1);
+  x.jmpLabel("pci_fn_lp");
+  x.label("pci_fn_done");
+  x.addRegImm32(R.ESP, 4); // discard max_fn
+  x.label("pci_next_dev");
+  x.addRegImm32(R.ESI, 1);
+  x.jmpLabel("pci_dev_lp");
+  x.label("pci_enum_done");
+  x.popReg32(R.EDI); x.popReg32(R.ESI); x.popReg32(R.EDX); x.popReg32(R.ECX); x.popReg32(R.EBX);
+  x.ret();
+
+  // SYS 28: PCI_FIND_ID(vendor, device) -> handle or -1
+  x.label("sys_28");
+  x.movRegSib32(R.EBX, R.EBP, R.EDI, 0, 0);
+  x.andRegImm32(R.EBX, 0xFFFF);
+  x.movRegSib32(R.EAX, R.EBP, R.EDI, 0, 4);
+  x.shlRegImm(R.EAX, 16);
+  x.orRegReg32(R.EBX, R.EAX); // EBX = (dev<<16)|ven
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.movRegMem32(R.ECX, R.EDX, ADDR_PCI_COUNT);
+  x.xorRegReg32(R.EAX, R.EAX);
+  x.label("p28_lp");
+  x.cmpRegReg32(R.EAX, R.ECX);
+  x.jgeLabel("p_ret_neg1");
+  x.movRegReg32(R.EDX, R.EAX); x.shlRegImm(R.EDX, 6);
+  x.cmpRegMem32(R.EBX, R.EDX, ADDR_PCI_TABLE + 4);
+  x.jeLabel("sys_push_eax");
+  x.addRegImm32(R.EAX, 1);
+  x.jmpLabel("p28_lp");
+
+  // SYS 29: PCI_FIND_CLASS(class_code, subclass, index) -> handle or -1 (class_code==-1 => nth device)
+  x.label("sys_29");
+  x.movRegSib32(R.EBX, R.EBP, R.EDI, 0, 0); // class_code
+  x.movRegSib32(R.ECX, R.EBP, R.EDI, 0, 4); // subclass
+  x.movRegSib32(R.EDX, R.EBP, R.EDI, 0, 8); // target index
+  x.pushReg32(R.ESI);
+  x.xorRegReg32(R.ESI, R.ESI);
+  x.movRegMem32(R.EAX, R.ESI, ADDR_PCI_COUNT);
+  x.cmpRegImm32(R.EBX, -1);
+  x.jneLabel("p29_cls");
+  x.cmpRegReg32(R.EDX, R.EAX);
+  x.jgeLabel("p29_notf");
+  x.cmpRegImm32(R.EDX, 0);
+  x.jlLabel("p29_notf");
+  x.movRegReg32(R.EAX, R.EDX);
+  x.popReg32(R.ESI);
+  x.jmpLabel("sys_push_eax");
+  x.label("p29_cls");
+  x.shlRegImm(R.EBX, 8);
+  x.andRegImm32(R.ECX, 0xFF);
+  x.orRegReg32(R.EBX, R.ECX); // EBX = (class<<8)|sub
+  x.pushReg32(R.EAX);         // [esp] = count
+  x.xorRegReg32(R.EAX, R.EAX);// i = 0
+  x.label("p29_lp");
+  x.cmpRegMem32(R.EAX, R.ESP, 0);
+  x.jgeLabel("p29_notf2");
+  x.movRegReg32(R.ECX, R.EAX); x.shlRegImm(R.ECX, 6);
+  x.movRegMem32(R.ECX, R.ECX, ADDR_PCI_TABLE + 8);
+  x.shrRegImm(R.ECX, 16);
+  x.cmpRegReg32(R.ECX, R.EBX);
+  x.jneLabel("p29_nxt");
+  x.cmpRegImm32(R.EDX, 0);
+  x.jeLabel("p29_hit");
+  x.subRegImm32(R.EDX, 1);
+  x.label("p29_nxt");
+  x.addRegImm32(R.EAX, 1);
+  x.jmpLabel("p29_lp");
+  x.label("p29_hit");
+  x.addRegImm32(R.ESP, 4);
+  x.popReg32(R.ESI);
+  x.jmpLabel("sys_push_eax");
+  x.label("p29_notf2");
+  x.addRegImm32(R.ESP, 4);
+  x.label("p29_notf");
+  x.popReg32(R.ESI);
+  x.label("p_ret_neg1");
+  x.movRegImm32(R.EAX, -1);
+  x.jmpLabel("sys_push_eax");
+
+  // sub_pci_bdf_to_cfg: ECX = bdf, EBX = offset -> EAX = cfg_addr
+  x.label("sub_pci_bdf_to_cfg");
+  x.movRegReg32(R.EAX, R.ECX); x.andRegImm32(R.EAX, 0x00FF0000);
+  x.movRegReg32(R.EDX, R.ECX); x.andRegImm32(R.EDX, 0x00001F00); x.shlRegImm(R.EDX, 3);
+  x.orRegReg32(R.EAX, R.EDX);
+  x.movRegReg32(R.EDX, R.ECX); x.andRegImm32(R.EDX, 7); x.shlRegImm(R.EDX, 8);
+  x.orRegReg32(R.EAX, R.EDX);
+  x.andRegImm32(R.EBX, 0xFC);
+  x.orRegReg32(R.EAX, R.EBX);
+  x.ret();
+
+  // SYS 30: PCI_CFG_READ(handle, offset) — offset==-1 returns packed bdf (bus<<16)|(dev<<8)|fn
+  x.label("sys_30");
+  x.movRegSib32(R.EAX, R.EBP, R.EDI, 0, 0);
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.cmpRegImm32(R.EAX, 0); x.jlLabel("p_ret_neg1");
+  x.cmpRegMem32(R.EAX, R.EDX, ADDR_PCI_COUNT); x.jgeLabel("p_ret_neg1");
+  x.shlRegImm(R.EAX, 6);
+  x.movRegMem32(R.ECX, R.EAX, ADDR_PCI_TABLE);
+  x.movRegSib32(R.EBX, R.EBP, R.EDI, 0, 4);
+  x.cmpRegImm32(R.EBX, -1);
+  x.jneLabel("p30_rd");
+  x.movRegReg32(R.EAX, R.ECX);
+  x.jmpLabel("sys_push_eax");
+  x.label("p30_rd");
+  x.callLabel("sub_pci_bdf_to_cfg");
+  x.callLabel("sub_pci_rd32");
+  x.jmpLabel("sys_push_eax");
+
+  // SYS 31: PCI_CFG_WRITE(handle, offset, val)
+  x.label("sys_31");
+  x.movRegSib32(R.EAX, R.EBP, R.EDI, 0, 0);
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.cmpRegImm32(R.EAX, 0); x.jlLabel("p_ret_neg1");
+  x.cmpRegMem32(R.EAX, R.EDX, ADDR_PCI_COUNT); x.jgeLabel("p_ret_neg1");
+  x.shlRegImm(R.EAX, 6);
+  x.pushReg32(R.EAX); // [esp] = rec_off
+  x.movRegMem32(R.ECX, R.EAX, ADDR_PCI_TABLE);
+  x.movRegSib32(R.EBX, R.EBP, R.EDI, 0, 4);
+  x.cmpRegImm32(R.EBX, 4);
+  x.jneLabel("p31_noclaim");
+  x.movRegSib32(R.EDX, R.EBP, R.EDI, 0, 8);
+  x.andRegImm32(R.EDX, 3);
+  x.cmpRegImm32(R.EDX, 0);
+  x.jeLabel("p31_noclaim");
+  x.movRegMem32(R.EDX, R.ESP, 0);
+  x.movRegMem32(R.EAX, R.EDX, ADDR_PCI_TABLE + 12);
+  x.orRegImm32(R.EAX, 0x80000000);
+  x.movMemReg32(R.EDX, ADDR_PCI_TABLE + 12, R.EAX);
+  x.label("p31_noclaim");
+  x.addRegImm32(R.ESP, 4);
+  x.callLabel("sub_pci_bdf_to_cfg");
+  x.movRegSib32(R.EBX, R.EBP, R.EDI, 0, 8);
+  x.callLabel("sub_pci_wr32");
+  x.jmpLabel("hw_ret0");
+
+  // SYS 32: PCI_BAR_INFO(handle, bar_idx, query) -> 0:base, 1:size, 2:is_io, 3:raw, 4:hdr_irq
+  x.label("sys_32");
+  x.movRegSib32(R.EAX, R.EBP, R.EDI, 0, 0);
+  x.xorRegReg32(R.EDX, R.EDX);
+  x.cmpRegImm32(R.EAX, 0); x.jlLabel("p_ret_neg1");
+  x.cmpRegMem32(R.EAX, R.EDX, ADDR_PCI_COUNT); x.jgeLabel("p_ret_neg1");
+  x.shlRegImm(R.EAX, 6);
+  x.addRegImm32(R.EAX, ADDR_PCI_TABLE);
+  x.movRegSib32(R.EBX, R.EBP, R.EDI, 0, 4); // bar_idx
+  x.movRegSib32(R.ECX, R.EBP, R.EDI, 0, 8); // query
+  x.cmpRegImm32(R.ECX, 4);
+  x.jneLabel("p32_bar");
+  x.movRegMem32(R.EAX, R.EAX, 12); // hdr_irq
+  x.jmpLabel("sys_push_eax");
+  x.label("p32_bar");
+  x.cmpRegImm32(R.EBX, 0); x.jlLabel("p_ret_neg1");
+  x.cmpRegImm32(R.EBX, 5); x.jgLabel("p_ret_neg1");
+  x.shlRegImm(R.EBX, 2);
+  x.addRegReg32(R.EAX, R.EBX);
+  x.cmpRegImm32(R.ECX, 1);
+  x.jeLabel("p32_sz");
+  x.movRegMem32(R.EAX, R.EAX, 0x10); // raw BAR
+  x.cmpRegImm32(R.ECX, 3); x.jeLabel("sys_push_eax");
+  x.cmpRegImm32(R.ECX, 2); x.jneLabel("p32_base");
+  x.andRegImm32(R.EAX, 1); x.jmpLabel("sys_push_eax");
+  x.label("p32_base");
+  x.movRegReg32(R.EDX, R.EAX); x.andRegImm32(R.EDX, 1);
+  x.cmpRegImm32(R.EDX, 0); x.jneLabel("p32_bio");
+  x.andRegImm32(R.EAX, 0xFFFFFFF0); x.jmpLabel("sys_push_eax");
+  x.label("p32_bio");
+  x.andRegImm32(R.EAX, 0xFFFFFFFC); x.jmpLabel("sys_push_eax");
+  x.label("p32_sz");
+  x.movRegMem32(R.EAX, R.EAX, 0x28);
+  x.jmpLabel("sys_push_eax");
+
+  // SYS 33: HW_IO(op, addr, val, extra)
+  // Both I/O port ops (0..5) and MMIO ops (6..11) are restricted to matching BARs of claimed PCI devices.
+  x.label("sys_33");
+  x.movRegSib32(R.ECX, R.EBP, R.EDI, 0, 0); // op
+  x.movRegSib32(R.EDX, R.EBP, R.EDI, 0, 4); // addr
+  x.movRegSib32(R.EAX, R.EBP, R.EDI, 0, 8); // val
+  x.cmpRegImm32(R.ECX, 11);
+  x.jaLabel("hw_op6");
+  if (opts.hwIoUnrestricted) {
+    x.cmpRegImm32(R.ECX, 5);
+    x.jleLabel("hw_chk_bypass");
+  }
+  if (opts.hwIoMmioUnrestricted) {
+    x.cmpRegImm32(R.ECX, 6);
+    x.jgeLabel("hw_op6");
+  }
+  if (!opts.hwIoUnrestricted || !opts.hwIoMmioUnrestricted) {
+    // Validate EDX is inside an I/O BAR (op<=5) or MMIO BAR (op>=6) of a claimed PCI device (bit 31 of +0x0C)
+    x.pushReg32(R.EAX); x.pushReg32(R.EBX); x.pushReg32(R.ECX); x.pushReg32(R.ESI);
+    x.xorRegReg32(R.EBX, R.EBX);
+    x.movRegMem32(R.ECX, R.EBX, ADDR_PCI_COUNT);
+    x.movRegImm32(R.ESI, ADDR_PCI_TABLE);
+    x.label("hw_chk_dev");
+    x.cmpRegImm32(R.ECX, 0);
+    x.jleLabel("hw_chk_deny");
+    x.movRegMem32(R.EAX, R.ESI, 12);
+    x.andRegImm32(R.EAX, 0x80000000);
+    x.cmpRegImm32(R.EAX, 0);
+    x.jeLabel("hw_chk_next_dev");
+    x.xorRegReg32(R.EBX, R.EBX); // bar offset 0,4,8,12,16,20
+    x.label("hw_chk_bar");
+    x.cmpRegImm32(R.EBX, 24);
+    x.jgeLabel("hw_chk_next_dev");
+    x.movRegSib32(R.EAX, R.ESI, R.EBX, 0, 0x10); // raw BAR
+    x.cmpRegImm32(R.EAX, 0);
+    x.jeLabel("hw_chk_next_bar");
+    // Check BAR space type matches op: op<=5 -> raw&1==1 (I/O), op>=6 -> raw&1==0 (MMIO)
+    x.pushReg32(R.EDX);
+    x.movRegMem32(R.EDX, R.ESP, 8); // saved ECX (op)
+    x.cmpRegImm32(R.EDX, 5);
+    x.jaLabel("hw_chk_mmio_bar");
+    // I/O BAR check
+    x.movRegReg32(R.EDX, R.EAX);
+    x.andRegImm32(R.EDX, 1);
+    x.cmpRegImm32(R.EDX, 0);
+    x.jeLabel("hw_chk_pop_next");
+    x.andRegImm32(R.EAX, 0xFFFFFFFC);
+    x.jmpLabel("hw_chk_range");
+    x.label("hw_chk_mmio_bar");
+    x.movRegReg32(R.EDX, R.EAX);
+    x.andRegImm32(R.EDX, 1);
+    x.cmpRegImm32(R.EDX, 0);
+    x.jneLabel("hw_chk_pop_next");
+    x.andRegImm32(R.EAX, 0xFFFFFFF0);
+    x.label("hw_chk_range");
+    x.movRegMem32(R.EDX, R.ESP, 0); // original EDX (addr)
+    x.subRegReg32(R.EDX, R.EAX);    // unsigned offset = addr - base
+    x.movRegSib32(R.EAX, R.ESI, R.EBX, 0, 0x28); // size
+    x.cmpRegReg32(R.EDX, R.EAX);
+    x.popReg32(R.EDX);
+    x.jbLabel("hw_chk_allow");
+    x.jmpLabel("hw_chk_next_bar");
+    x.label("hw_chk_pop_next");
+    x.popReg32(R.EDX);
+    x.label("hw_chk_next_bar");
+    x.addRegImm32(R.EBX, 4);
+    x.jmpLabel("hw_chk_bar");
+    x.label("hw_chk_next_dev");
+    x.addRegImm32(R.ESI, 64);
+    x.subRegImm32(R.ECX, 1);
+    x.jmpLabel("hw_chk_dev");
+    x.label("hw_chk_deny");
+    x.popReg32(R.ESI); x.popReg32(R.ECX); x.popReg32(R.EBX); x.popReg32(R.EAX);
+    x.jmpLabel("p_ret_neg1");
+    x.label("hw_chk_allow");
+    x.popReg32(R.ESI); x.popReg32(R.ECX); x.popReg32(R.EBX); x.popReg32(R.EAX);
+  }
+  x.label("hw_chk_bypass");
+  x.cmpRegImm32(R.ECX, 5);
+  x.jaLabel("hw_op6");
+  x.cmpRegImm32(R.ECX, 0); x.jneLabel("hw_op1"); x.xorRegReg32(R.EAX, R.EAX); x.inAlDx(); x.jmpLabel("sys_push_eax");
+  x.label("hw_op1"); x.cmpRegImm32(R.ECX, 1); x.jneLabel("hw_op2"); x.xorRegReg32(R.EAX, R.EAX); x.inAxDx(); x.jmpLabel("sys_push_eax");
+  x.label("hw_op2"); x.cmpRegImm32(R.ECX, 2); x.jneLabel("hw_op3"); x.inEaxDx(); x.jmpLabel("sys_push_eax");
+  x.label("hw_op3"); x.cmpRegImm32(R.ECX, 3); x.jneLabel("hw_op4"); x.outDxAl(); x.jmpLabel("hw_ret0");
+  x.label("hw_op4"); x.cmpRegImm32(R.ECX, 4); x.jneLabel("hw_op5"); x.outDxAx(); x.jmpLabel("hw_ret0");
+  x.label("hw_op5"); x.cmpRegImm32(R.ECX, 5); x.jneLabel("hw_op6"); x.outDxEax(); x.jmpLabel("hw_ret0");
+  x.label("hw_op6");
+  x.cmpRegImm32(R.ECX, 12); x.jeLabel("hw_op12");
+  x.cmpRegImm32(R.ECX, 13); x.jeLabel("hw_op13");
+  x.cmpRegImm32(R.ECX, 14); x.jeLabel("hw_op14");
+  x.cmpRegImm32(R.ECX, 15); x.jeLabel("hw_op15");
+  // MMIO ops 6..11: map 4MB page for phys addr in EDX
+  x.pushReg32(R.EAX);
+  x.movRegReg32(R.EAX, R.EDX);
+  x.callLabel("sub_acpi_map_page");
+  x.popReg32(R.EAX);
+  x.cmpRegImm32(R.ECX, 6); x.jneLabel("hw_op7"); x.movzxRegMem8(R.EAX, R.EDX, 0); x.jmpLabel("sys_push_eax");
+  x.label("hw_op7"); x.cmpRegImm32(R.ECX, 7); x.jneLabel("hw_op8"); x.u8(0x0F); x.u8(0xB7); x.memRegDisp(R.EAX, R.EDX, 0); x.jmpLabel("sys_push_eax");
+  x.label("hw_op8"); x.cmpRegImm32(R.ECX, 8); x.jneLabel("hw_op9"); x.movRegMem32(R.EAX, R.EDX, 0); x.jmpLabel("sys_push_eax");
+  x.label("hw_op9"); x.cmpRegImm32(R.ECX, 9); x.jneLabel("hw_op10"); x.movMemReg8(R.EDX, 0, R.EAX); x.jmpLabel("hw_ret0");
+  x.label("hw_op10"); x.cmpRegImm32(R.ECX, 10); x.jneLabel("hw_op11"); x.u8(0x66); x.movMemReg32(R.EDX, 0, R.EAX); x.jmpLabel("hw_ret0");
+  x.label("hw_op11"); x.movMemReg32(R.EDX, 0, R.EAX);
+  x.label("hw_ret0"); x.xorRegReg32(R.EAX, R.EAX); x.jmpLabel("sys_push_eax");
+  x.label("hw_op12"); // vm_to_phys(vm_ptr)
+  x.movRegReg32(R.EAX, R.EDX); x.addRegReg32(R.EAX, R.EBP); x.jmpLabel("sys_push_eax");
+  x.label("hw_op13"); // hda_register(mmio_base, rate, bdl_vm, pcm_vm)
+  x.xorRegReg32(R.ECX, R.ECX);
+  x.movMemReg32(R.ECX, ADDR_HDA_MMIO, R.EDX);
+  x.movMemReg32(R.ECX, ADDR_HDA_RATE, R.EAX);
+  x.movRegSib32(R.EBX, R.EBP, R.EDI, 0, 12);
+  x.addRegReg32(R.EBX, R.EBP);
+  x.movMemReg32(R.ECX, ADDR_HDA_BDL, R.EBX);
+  x.movRegSib32(R.EBX, R.EBP, R.EDI, 0, 16);
+  x.addRegReg32(R.EBX, R.EBP);
+  x.movMemReg32(R.ECX, ADDR_HDA_PCM, R.EBX);
+  x.xorRegReg32(R.EAX, R.EAX);
+  x.jmpLabel("sys_push_eax");
+  x.label("hw_op14"); // hda_set_flags(flags)
+  x.xorRegReg32(R.ECX, R.ECX);
+  x.movMemReg32(R.ECX, ADDR_HDA_FLAGS, R.EDX);
+  x.xorRegReg32(R.EAX, R.EAX);
+  x.jmpLabel("sys_push_eax");
+  x.label("hw_op15"); // sb16_set_vol(vol_0_15 in EDX) -> mixer reg 0x22
+  x.xorRegReg32(R.ECX, R.ECX);
+  x.movRegMem32(R.EAX, R.ECX, ADDR_HAS_SB16);
+  x.cmpRegImm32(R.EAX, 0);
+  x.jeLabel("hw_ret0");
+  x.movRegReg32(R.ECX, R.EDX); x.andRegImm32(R.ECX, 15);
+  x.movRegReg32(R.EAX, R.ECX); x.shlRegImm(R.EAX, 4); x.orRegReg32(R.ECX, R.EAX);
+  x.movRegImm32(R.EDX, 0x224); x.movRegImm32(R.EAX, 0x22); x.outDxAl();
+  x.movRegImm32(R.EDX, 0x225); x.movRegReg32(R.EAX, R.ECX); x.outDxAl();
+  x.jmpLabel("hw_ret0");
+
+  // SYS 34: CLIP_IO(cmd, buf_vm_ptr, len) -> Ports 0x02B0..0x02B4 (sig 0xC1 on 0x02B4)
+  x.label("sys_34");
+  x.movRegImm32(R.EDX, 0x02B4);
+  x.xorRegReg32(R.EAX, R.EAX);
+  x.inAlDx();
+  x.cmpRegImm32(R.EAX, 0xC1);
+  x.jeLabel("c34_ok");
+  x.movRegSib32(R.EBX, R.EBP, R.EDI, 0, 0);
+  x.cmpRegImm32(R.EBX, 0);
+  x.jneLabel("p_ret_neg1");
+  x.xorRegReg32(R.EAX, R.EAX);
+  x.jmpLabel("sys_push_eax");
+  x.label("c34_ok");
+  x.movRegSib32(R.EBX, R.EBP, R.EDI, 0, 0);
+  x.cmpRegImm32(R.EBX, 0);
+  x.jneLabel("c34_rw");
+  x.movRegImm32(R.EAX, 1);
+  x.jmpLabel("sys_push_eax");
+  x.label("c34_rw");
+  x.pushReg32(R.ESI);
+  x.movRegSib32(R.ESI, R.EBP, R.EDI, 0, 4);
+  x.addRegReg32(R.ESI, R.EBP);
+  x.movRegSib32(R.ECX, R.EBP, R.EDI, 0, 8);
+  x.cmpRegImm32(R.EBX, 1);
+  x.jneLabel("c34_rd");
+  // cmd==1: write guest->host
+  x.movRegImm32(R.EDX, 0x02B0); x.movRegImm32(R.EAX, 1); x.outDxAl();
+  x.movRegImm32(R.EDX, 0x02B1);
+  x.pushReg32(R.ECX);
+  x.label("c34_wlp");
+  x.cmpRegImm32(R.ECX, 0); x.jleLabel("c34_wdn");
+  x.movzxRegMem8(R.EAX, R.ESI, 0);
+  x.outDxAl();
+  x.addRegImm32(R.ESI, 1);
+  x.subRegImm32(R.ECX, 1);
+  x.jmpLabel("c34_wlp");
+  x.label("c34_wdn");
+  x.movRegImm32(R.EDX, 0x02B0); x.movRegImm32(R.EAX, 2); x.outDxAl();
+  x.popReg32(R.EAX);
+  x.popReg32(R.ESI);
+  x.jmpLabel("sys_push_eax");
+  x.label("c34_rd");
+  // cmd==2: read host->guest
+  x.movRegImm32(R.EDX, 0x02B0); x.movRegImm32(R.EAX, 3); x.outDxAl();
+  x.movRegImm32(R.EDX, 0x02B3); x.xorRegReg32(R.EAX, R.EAX); x.inAlDx(); x.shlRegImm(R.EAX, 8);
+  x.movRegReg32(R.EBX, R.EAX);
+  x.movRegImm32(R.EDX, 0x02B2); x.xorRegReg32(R.EAX, R.EAX); x.inAlDx();
+  x.orRegReg32(R.EBX, R.EAX); // EBX = host_len
+  x.cmpRegReg32(R.EBX, R.ECX);
+  x.jleLabel("c34_rlen_ok");
+  x.movRegReg32(R.EBX, R.ECX);
+  x.label("c34_rlen_ok");
+  x.pushReg32(R.EBX);
+  x.movRegImm32(R.EDX, 0x02B1);
+  x.label("c34_rlp");
+  x.cmpRegImm32(R.EBX, 0); x.jleLabel("c34_rdn");
+  x.inAlDx();
+  x.movMemReg8(R.ESI, 0, R.EAX);
+  x.addRegImm32(R.ESI, 1);
+  x.subRegImm32(R.EBX, 1);
+  x.jmpLabel("c34_rlp");
+  x.label("c34_rdn");
+  x.popReg32(R.EAX);
+  x.popReg32(R.ESI);
   x.jmpLabel("sys_push_eax");
 
   // ==========================================================================
@@ -3268,6 +4011,11 @@ function buildProtectedModeCore(opts = {}) {
   x.label("cmp_table");
   x.labelTable32(cmpLabels);
 
+  const sysLabels = [];
+  for (let i = 0; i <= 34; i++) sysLabels.push("sys_" + String(i).padStart(2, "0"));
+  x.label("sys_table");
+  x.labelTable32(sysLabels);
+
   x.label("embedded_font");
   for (let i = 0; i < 768; i++) {
     x.u8(parseInt(X86_FONT_8X8_HEX.substr(i * 2, 2), 16));
@@ -3288,9 +4036,7 @@ function buildProtectedModeCore(opts = {}) {
   for (let i = 0; i < 16; i++) {
     x.u8(ega16[i][0]); x.u8(ega16[i][1]); x.u8(ega16[i][2]);
   }
-  for (let i = 16; i < 256; i++) {
-    x.u8((i * 37) & 255); x.u8((i * 73) & 255); x.u8((i * 139) & 255);
-  }
+
 
   const plainMap = new Uint16Array(128);
   const shiftMap = new Uint16Array(128);

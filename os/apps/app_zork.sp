@@ -29,6 +29,18 @@ int z_mem;
 int z_stack;
 int z_frames;
 int z_out_buf;
+int z_tv;
+int z_s2_buf;
+int z_s2_len;
+int z_s2_path;
+int z_s2_active;
+int z_s2_path_set;
+int z_s2_prompt;
+int z_s2_in_len;
+int z_win_w;
+int z_win_h;
+int z_low_ty_rel;
+int z_low_h;
 int z_tr_buf;
 int z_hist_buf;
 int z_sav_buf;
@@ -371,6 +383,39 @@ int z_unicode_to_ascii(int uc) {
   return 63;
 }
 
+void z_s2_default_path(int dst) {
+  hal_memset(dst, 0, 128);
+  if (hal_disk2_info(0) > 0) hal_memcpy(dst, "/shelf/transcript.txt", 21);
+  else hal_memcpy(dst, "/home/transcript.txt", 20);
+}
+
+void z_s2_flush() {
+  if (z_s2_buf == 0 || z_s2_path == 0 || z_s2_len <= 0) return;
+  if (r8(z_s2_path) == 0) z_s2_default_path(z_s2_path);
+  if (r8(z_s2_path) == '/' && r8(z_s2_path + 1) == 's' && r8(z_s2_path + 2) == 'h' && r8(z_s2_path + 3) == 'e' && r8(z_s2_path + 4) == 'l' && r8(z_s2_path + 5) == 'f') {
+    abi_fat_write(z_s2_path, z_s2_buf, z_s2_len);
+  } else {
+    abi_fs_write(z_s2_path, z_s2_buf, z_s2_len);
+  }
+}
+
+void z_s2_check_flags2() {
+  int f2_bit0 = z_u16(0x10) & 1;
+  if (f2_bit0 != 0 && z_s2_active == 0) {
+    z_s2_active = 1;
+    z_transcript_on = 1;
+    if (z_s2_path_set == 0) {
+      z_s2_default_path(z_s2_path);
+      z_s2_prompt = 1;
+      z_s2_in_len = 0;
+    }
+  } else if (f2_bit0 == 0 && z_s2_active != 0) {
+    z_s2_flush();
+    z_s2_active = 0;
+    z_transcript_on = 0;
+  }
+}
+
 void z_emit_ch(int ch) {
   // Stream 3 (memory table) captures raw ZSCII and suppresses screen/transcript
   if (z_s3_depth > 0 && z_stat_cap_mode == 0) {
@@ -424,10 +469,17 @@ void z_emit_ch(int ch) {
   w8(z_out_buf + z_out_len, ch);
   z_out_len = z_out_len + 1;
   w8(z_out_buf + z_out_len, 0);
+  if (z_tv != 0) abi_tv_append_char(z_tv, ch);
   if (z_tr_len < 32000) {
     w8(z_tr_buf + z_tr_len, ch);
     z_tr_len = z_tr_len + 1;
     w8(z_tr_buf + z_tr_len, 0);
+  }
+  z_s2_check_flags2();
+  if (z_s2_active != 0 && z_s2_buf != 0 && z_s2_len < 32000) {
+    w8(z_s2_buf + z_s2_len, ch);
+    z_s2_len = z_s2_len + 1;
+    w8(z_s2_buf + z_s2_len, 0);
   }
 }
 
@@ -1290,7 +1342,7 @@ void z_exec_var(int op) {
     z_waiting_read = 1;
     z_prompt_cnt = z_prompt_cnt + 1;
     w32(VMRAM_STATUS + 0x58, z_dyn_hash());
-    w32(VMRAM_STATUS + 0x5C, z_prompt_cnt);
+    z_s2_check_flags2(); if (z_s2_active != 0) z_s2_flush(); w32(VMRAM_STATUS + 0x5C, z_prompt_cnt);
     w32(VMRAM_STATUS + 0x60, z_screen_hash());
     if (z_transcript_on == 1 && z_tr_len > 0) {
       abi_fs_write("/home/zork.log", z_tr_buf, z_tr_len);
@@ -1335,11 +1387,11 @@ void z_exec_var(int op) {
     int win = z_s16(z_ops[0]);
     if (win == -1) {
       z_upper_lines = 0; z_cur_win = 0; z_cur_row = 1; z_cur_col = 1;
-      z_clear_upper(); z_out_len = 0; w8(z_out_buf, 0);
+      z_clear_upper(); z_out_len = 0; w8(z_out_buf, 0); if (z_tv != 0) abi_tv_clear(z_tv);
     } else if (win == -2) {
-      z_clear_upper(); z_out_len = 0; w8(z_out_buf, 0);
+      z_clear_upper(); z_out_len = 0; w8(z_out_buf, 0); if (z_tv != 0) abi_tv_clear(z_tv);
     } else if (win == 0) {
-      z_out_len = 0; w8(z_out_buf, 0);
+      z_out_len = 0; w8(z_out_buf, 0); if (z_tv != 0) abi_tv_clear(z_tv);
     } else if (win == 1) {
       z_clear_upper(); z_cur_row = 1; z_cur_col = 1;
     }
@@ -1384,12 +1436,8 @@ void z_exec_var(int op) {
     int s = z_s16(z_ops[0]);
     if (s == 1) z_screen_on = 1;
     else if (s == -1) z_screen_on = 0;
-    else if (s == 2) { z_transcript_on = 1; z_w16(0x10, z_u16(0x10) | 1); }
-    else if (s == -2) {
-      if (z_transcript_on == 1 && z_tr_len > 0) abi_fs_write("/home/zork.log", z_tr_buf, z_tr_len);
-      z_transcript_on = 0;
-      z_w16(0x10, z_u16(0x10) & (~1));
-    } else if (s == 3 && z_op_cnt >= 2 && z_s3_depth < 16) {
+    else if (s == 2) { z_w16(0x10, z_u16(0x10) | 1); z_s2_check_flags2(); }
+    else if (s == -2) { z_w16(0x10, z_u16(0x10) & (~1)); z_s2_check_flags2(); } else if (s == 3 && z_op_cnt >= 2 && z_s3_depth < 16) {
       int slot = z_s3_tab + z_s3_depth * 8;
       w32(slot + 0, z_ops[1]);
       w32(slot + 4, 0);
@@ -1419,7 +1467,7 @@ void z_exec_var(int op) {
     z_waiting_read = 2;
     z_prompt_cnt = z_prompt_cnt + 1;
     w32(VMRAM_STATUS + 0x58, z_dyn_hash());
-    w32(VMRAM_STATUS + 0x5C, z_prompt_cnt);
+    z_s2_check_flags2(); if (z_s2_active != 0) z_s2_flush(); w32(VMRAM_STATUS + 0x5C, z_prompt_cnt);
     w32(VMRAM_STATUS + 0x60, z_screen_hash());
     return;
   }
@@ -1670,6 +1718,12 @@ void app_init(int abi, int arg0) {
   z_stack = abi_heap_alloc(4096);
   z_frames = abi_heap_alloc(64 * 56);
   z_out_buf = abi_heap_alloc(8192);
+  if (z_tv == 0) z_tv = abi_tv_create(1000, 65536);
+  else abi_tv_clear(z_tv);
+  if (z_s2_buf == 0) z_s2_buf = abi_heap_alloc(32768);
+  if (z_s2_path == 0) z_s2_path = abi_heap_alloc(128);
+  z_s2_len = 0; z_s2_active = 0; z_s2_path_set = 0; z_s2_prompt = 0; z_s2_in_len = 0;
+  z_s2_default_path(z_s2_path);
   z_tr_buf = abi_heap_alloc(32768);
   z_hist_buf = abi_heap_alloc(16 * 64);
   z_sav_buf = abi_heap_alloc(80000);
@@ -1743,54 +1797,92 @@ void app_draw(int x, int y, int w, int h) {
     }
   }
 
-  // Draw lower window below reserved upper window lines
+  // Draw [Save] transcript button on top-right of Zork bar
+  z_win_w = w; z_win_h = h;
+  hal_rect(x + w - 42, y + 14, 38, 10, 7);
+  hal_str(x + w - 39, y + 15, "Save", 0, -1);
+
+  // Draw lower window via shared TextView (fixed upper window stays above low_ty)
   int low_ty = ty + up_r * 9;
-  int rows = tot_rows - up_r;
-  if (rows < 1) rows = 1;
-  int lstart[24];
-  int llen[24];
-  int lcnt = 0;
-  int p = 0;
-  while (p < z_out_len) {
-    int ls = p;
-    int ll = 0;
-    while (p < z_out_len && ll < cols && r8(z_out_buf + p) != 10) {
-      p = p + 1; ll = ll + 1;
-    }
-    if (p < z_out_len && r8(z_out_buf + p) == 10) p = p + 1;
-    if (lcnt < 24) {
-      lstart[lcnt] = ls; llen[lcnt] = ll; lcnt = lcnt + 1;
-    } else {
-      for (int s = 0; s < 23; s++) { lstart[s] = lstart[s + 1]; llen[s] = llen[s + 1]; }
-      lstart[23] = ls; llen[23] = ll;
-    }
-  }
-  int first = lcnt - rows;
-  if (first < 0) first = 0;
+  int low_h = (y + h - 15) - low_ty;
+  if (low_h < 9) low_h = 9;
+  z_low_ty_rel = low_ty - y;
+  z_low_h = low_h;
   int dfg = z_cur_fg;
   if ((z_cur_style & 2) != 0 && dfg < 8) dfg = dfg + 8;
-  for (int r = 0; r < rows && first + r < lcnt; r++) {
-    int ls2 = lstart[first + r];
-    int ll2 = llen[first + r];
-    for (int c = 0; c < ll2; c++) {
-      hal_char(x + 6 + c * 8, low_ty + 1 + r * 9, r8(z_out_buf + ls2 + c), dfg, -1, 0);
-    }
-  }
+  if (z_tv != 0) abi_tv_draw(z_tv, x + 4, low_ty, w - 8, low_h, dfg, z_cur_bg, 9);
+
   hal_rect(x + 4, y + h - 14, w - 8, 11, 16);
-  hal_str(x + 6, y + h - 12, ">", 10, -1);
-  z_in_buf[z_in_len] = 0;
-  gui_str_clip(x + 14, y + h - 12, z_in_buf, cols - 2, 15, -1);
-  if (gui_caret_on()) {
-    int cx = x + 14 + z_in_len * 8;
-    if (cx < x + w - 8) hal_rect(cx, y + h - 12, 2, 8, 14);
+  if (z_s2_prompt != 0) {
+    hal_str(x + 6, y + h - 12, "File:", 14, -1);
+    z_in_buf[z_s2_in_len] = 0;
+    if (z_s2_in_len == 0) gui_str_clip(x + 46, y + h - 12, z_s2_path, cols - 6, 7, -1);
+    else gui_str_clip(x + 46, y + h - 12, z_in_buf, cols - 6, 15, -1);
+  } else {
+    hal_str(x + 6, y + h - 12, ">", 10, -1);
+    z_in_buf[z_in_len] = 0;
+    gui_str_clip(x + 14, y + h - 12, z_in_buf, cols - 2, 15, -1);
+    if (gui_caret_on()) {
+      int cx = x + 14 + z_in_len * 8;
+      if (cx < x + w - 8) hal_rect(cx, y + h - 12, 2, 8, 14);
+    }
   }
 }
 
 void app_click(int wid, int rx, int ry) {
+  int is_drag = 0;
+  if ((rx & 0x4000) != 0) { is_drag = 1; rx = rx & 0x3FFF; }
+  if (is_drag == 0 && ry >= 14 && ry < 24 && rx >= z_win_w - 42 && rx < z_win_w - 4) {
+    int sp = "/home/zork-transcript.txt";
+    if (hal_disk2_info(0) > 0) sp = "/shelf/zork-transcript.txt";
+    if (z_tv != 0) abi_tv_save_transcript(z_tv, sp);
+    return;
+  }
+  if (z_tv != 0 && z_low_h > 0) {
+    abi_tv_mouse(z_tv, rx - 4, ry - z_low_ty_rel, z_win_w - 8, z_low_h, 9, is_drag, 0);
+  }
 }
 
 void app_key(int ascii, int vk, int mods) {
   if (z_halted != 0) return;
+  if (z_s2_prompt != 0) {
+    if (ascii == 13) {
+      if (z_s2_in_len > 0) {
+        hal_memset(z_s2_path, 0, 128);
+        hal_memcpy(z_s2_path, z_in_buf, z_s2_in_len);
+      } else {
+        z_s2_default_path(z_s2_path);
+      }
+      z_s2_path_set = 1;
+      z_s2_prompt = 0;
+      z_s2_in_len = 0;
+      z_in_len = 0; z_in_buf[0] = 0;
+      z_s2_flush();
+      return;
+    }
+    if ((ascii == 8 || vk == 8) && z_s2_in_len > 0) { z_s2_in_len = z_s2_in_len - 1; z_in_buf[z_s2_in_len] = 0; return; }
+    if (ascii >= 32 && ascii < 127 && z_s2_in_len < 60) { z_in_buf[z_s2_in_len] = ascii; z_s2_in_len = z_s2_in_len + 1; z_in_buf[z_s2_in_len] = 0; }
+    return;
+  }
+  int ca = ascii;
+  if ((mods & 2) != 0 && ascii >= 65) ca = ascii & 31;
+  if (vk == 33 && z_tv != 0) { abi_tv_scroll_by(z_tv, -5); return; }
+  if (vk == 34 && z_tv != 0) { abi_tv_scroll_by(z_tv, 5); return; }
+  if (ca == 3 && z_tv != 0) { abi_tv_copy_sel(z_tv); return; }
+  if (ca == 22) {
+    if (hal_clip_io(0, 0, 0) == 1) {
+      int hl = hal_clip_io(2, NOTES_CLIP_BUF, 24000);
+      if (hl > 0) w8(NOTES_CLIP_BUF + hl, 0);
+    }
+    int pi = 0;
+    while (r8(NOTES_CLIP_BUF + pi) != 0 && r8(NOTES_CLIP_BUF + pi) != 10 && r8(NOTES_CLIP_BUF + pi) != 13 && z_in_len < 60) {
+      int ch = r8(NOTES_CLIP_BUF + pi);
+      if (ch >= 32 && ch < 127) { z_in_buf[z_in_len] = ch; z_in_len = z_in_len + 1; }
+      pi = pi + 1;
+    }
+    z_in_buf[z_in_len] = 0;
+    return;
+  }
   if (z_waiting_read == 2) {
     // @read_char mode
     int zc = ascii;

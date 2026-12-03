@@ -122,3 +122,15 @@ void abi_audio_ch_step(int ch, int step_fp) { icall(ch, step_fp, r32(ABI_BASE + 
 int abi_audio_mix_render(int dst, int nf) { return icall(dst, nf, r32(ABI_BASE + 76 * 4)); }
 int abi_audio_mix_submit(int nf) { return icall(nf, r32(ABI_BASE + 77 * 4)); }
 int abi_audio_tone(int freq, int dur) { return icall(freq, dur, r32(ABI_BASE + 78 * 4)); }
+int hal_clip_io(int cmd, int ptr, int len) { return sys(34, cmd, ptr, len); }
+int abi_tv_create(int ml, int bb) { return icall(ml, bb, r32(ABI_BASE + 79 * 4)); }
+void abi_tv_clear(int tv) { icall(tv, r32(ABI_BASE + 80 * 4)); }
+void abi_tv_append_char(int tv, int ch) { icall(tv, ch, r32(ABI_BASE + 81 * 4)); }
+void abi_tv_append_line(int tv, int s) { icall(tv, s, r32(ABI_BASE + 82 * 4)); }
+void abi_tv_scroll_by(int tv, int d) { icall(tv, d, r32(ABI_BASE + 83 * 4)); }
+void abi_tv_draw(int tv, int x, int y, int w, int h, int fg, int bg, int rh) { icall(tv, x, y, w, h, fg, bg, rh, r32(ABI_BASE + 84 * 4)); }
+void abi_tv_mouse(int tv, int rx, int ry, int w, int h, int rh, int drg, int sh) { icall(tv, rx, ry, w, h, rh, drg, sh, r32(ABI_BASE + 85 * 4)); }
+int abi_tv_copy_sel(int tv) { return icall(tv, r32(ABI_BASE + 86 * 4)); }
+int abi_tv_save_transcript(int tv, int p) { return icall(tv, p, r32(ABI_BASE + 87 * 4)); }
+int abi_tv_line_count(int tv) { return icall(tv, r32(ABI_BASE + 88 * 4)); }
+void abi_tv_set_sel(int tv, int al, int ac, int bl, int bc) { icall(tv, al, ac, bl, bc, r32(ABI_BASE + 89 * 4)); }

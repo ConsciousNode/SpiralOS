@@ -231,7 +231,7 @@ void sns_recompute_display() {
 }
 
 int net_send_frame(int dst_node, int proto, int flags, int sport, int dport, int seq, int ack, int payload_ptr, int payload_len) {
-  if (g_has_snet == 0) return 0;
+  if (g_has_snet == 0 && eth_type() == 0) return 0;
   if (payload_len > 480) payload_len = 480;
   w16(NET_TX_BUF + 0, dst_node);
   w16(NET_TX_BUF + 2, g_local_node_id);
@@ -246,12 +246,13 @@ int net_send_frame(int dst_node, int proto, int flags, int sport, int dport, int
     hal_memcpy(NET_TX_BUF + 16, payload_ptr, payload_len);
   }
   int sent = hal_net_send(NET_TX_BUF, 16 + payload_len);
+  if (eth_type() != 0) { int es = eth_snet_tx(NET_TX_BUF, 16 + payload_len); if (sent == 0) sent = es; }
   g_net_tx_pkts = g_net_tx_pkts + 1;
   return sent;
 }
 
 int sns_send_hello(int dst_node) {
-  if (g_has_snet == 0) return 0;
+  if (g_has_snet == 0 && eth_type() == 0) return 0;
   sns_recompute_display();
   int pbuf = 0x049B00;
   hal_memset(pbuf, 0, 32);
@@ -275,7 +276,7 @@ int sns_send_hello(int dst_node) {
 }
 
 int sns_send_who(int query_str) {
-  if (g_has_snet == 0) return 0;
+  if (g_has_snet == 0 && eth_type() == 0) return 0;
   int pbuf = 0x049B00;
   w8(pbuf + 0, SNS_OP_WHO);
   int qlen = hal_strlen(query_str);
@@ -286,7 +287,7 @@ int sns_send_who(int query_str) {
 }
 
 int sns_send_bye() {
-  if (g_has_snet == 0) return 0;
+  if (g_has_snet == 0 && eth_type() == 0) return 0;
   int pbuf = 0x049B00;
   w8(pbuf + 0, SNS_OP_BYE);
   return net_send_frame(0xFFFF, PROTO_SNS, FLAG_PSH, PORT_SNS, PORT_SNS, g_net_seq++, 0, pbuf, 1);
@@ -801,7 +802,8 @@ void srrp_handle_complete_msg(int src_node, int sport, int dport, int msg_ptr, i
 }
 
 void net_poll() {
-  if (g_has_snet == 0) return;
+  eth_poll();
+  if (g_has_snet == 0 && eth_type() == 0) return;
   int now_ms = hal_time();
 
   // Periodic SNS HELLO: after 3s listen window, then every 10s
@@ -835,6 +837,7 @@ void net_poll() {
   int guard = 0;
   while (guard < 16) {
     int n = hal_net_recv(NET_RX_BUF, 512);
+    if (n <= 0 && eth_type() != 0) n = eth_snet_rx(NET_RX_BUF, 512);
     if (n <= 0) break;
     guard = guard + 1;
     g_net_rx_pkts = g_net_rx_pkts + 1;

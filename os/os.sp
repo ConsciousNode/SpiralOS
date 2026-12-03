@@ -9,6 +9,8 @@ import "/src/fat.sp";
 import "/src/audio.sp";
 import "/src/gui.sp";
 import "/src/wm.sp";
+import "/src/eth.sp";
+import "/src/textview.sp";
 import "/src/net.sp";
 import "/src/cc.sp";
 import "/src/asm.sp";
@@ -110,6 +112,7 @@ void open_app_by_id(int app_id) {
   if (app_id == APP_BROWSER)  wm_open(APP_BROWSER,  26, 22, 236, 132, "SpiralWeb");
   if (app_id == APP_ZORK)     wm_open(APP_ZORK,     18, 16, 284, 164, "Z-Machine (v3-v8)");
   if (app_id == APP_TRACKER)  wm_open(APP_TRACKER,  20, 18, 280, 158, "SpiralTracker (MOD)");
+  if (app_id == APP_SCUMM)    wm_open(APP_SCUMM,    18, 16, 284, 164, "SCUMM v5");
   if (app_id == APP_ABOUT)    wm_open(APP_ABOUT,    24, 24, 272, 108, "About SpiralOS");
   if (app_id == APP_BROWSER || app_id == APP_ZORK || app_id == APP_TRACKER || app_id == APP_ABOUT || app_id < 1 || app_id > 21 || app_id == 15) return;
   int ts = "SpiralFiles\0SpiralEdit\0SpiralSh\0SpiralBuild\0SpiralPaint\0SpiralCalc\0SpiralMon\0SpiralTheme\0SpiralView\0SpiralSnake\0SpiralBlocks\0SpiralChat\0SpiralSend\0\0\0Notes\0Clock & Cal\0Solitaire\0About SpiralOS";
@@ -148,6 +151,7 @@ void draw_window_client(int wid) {
 
 void dispatch_window_click(int wid, int rx, int ry) {
   int app = win_app[wid];
+  if (win_app[wid] == APP_SHELL) { app_click_shell(wid, rx, ry, 0); return; }
   if (win_mod_click[wid] != 0) icall(wid, rx, ry, win_mod_click[wid]);
 }
 
@@ -617,6 +621,7 @@ int main() {
   heap_init();
   audio_reset();
   abi_init();
+  hda_init_drv();
   wm_init();
   theme_select(0);
   net_init();
@@ -636,6 +641,7 @@ int main() {
   launcher_rebuild_table();
 
   w32(VMRAM_STATUS + 0x00, 0x53504F53);
+  eth_init_drv();
   w32(VMRAM_STATUS + 0x1E * 4, wm_active_title_color());
 
   boot_splash();
@@ -678,6 +684,10 @@ int main() {
         int fry = g_mouse_y - win_y[g_focused_win];
         if (fapp == APP_PAINT) {
           dispatch_window_click(g_focused_win, frx, fry);
+        } else if (fapp == APP_SHELL) {
+          app_click_shell(g_focused_win, frx, fry, 1);
+        } else if (fapp == APP_ZORK && win_mod_click[g_focused_win] != 0) {
+          icall(g_focused_win, frx | 0x4000, fry, win_mod_click[g_focused_win]);
         }
       }
     } else {

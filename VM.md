@@ -168,3 +168,19 @@ All instructions begin with a 1-byte opcode. Immediate operands are little-endia
 | `11` | `sys_machine_id`| `sys_machine_id() -> id` | Return `1` on TabComp (`TC-32`), `2` on Hummingbird (`i586`) |
 | `12` | `sys_net_node` | `sys_net_node() -> addr` | Return hardware StudioNet node ID (`0x0001` on TabComp, `0x0002` on Hummingbird, `0` if no NIC) |
 | `13` | `sys_reboot` | `sys_reboot()` | Reload `SPIR` from `0x00000` and cold-restart the VM |
+
+---
+
+## 6. SpiralOS 1.8 System Calls (`28..34`)
+
+Added after `SYS_AUDIO_WRITE` (`27`) for PCI enumeration, claimed-device hardware I/O, and the browser host clipboard device:
+
+| ID | Name | Signature | Description |
+| :--- | :--- | :--- | :--- |
+| `28` | `SYS_PCI_FIND_ID` | `sys(28, vendor_id, device_id) -> handle \| -1` | Find enumerated PCI function by 16-bit vendor & device ID across all buses/bridges (`-1` on TabComp/Triton or if absent) |
+| `29` | `SYS_PCI_FIND_CLASS` | `sys(29, class_code, subclass, index) -> handle \| -1` | Find `index`-th PCI function matching `(class_code, subclass)`; if `class_code == -1`, enumerates all discovered PCI functions by `index` |
+| `30` | `SYS_PCI_CFG_READ` | `sys(30, handle, offset) -> u32 \| -1` | Read 32-bit PCI config space dword via Configuration Mechanism #1 (`0xCF8`/`0xCFC`); if `offset == -1`, returns packed `(bus << 16) \| (dev << 8) \| fn` |
+| `31` | `SYS_PCI_CFG_WRITE` | `sys(31, handle, offset, val) -> 0 \| -1` | Write 32-bit PCI config space dword; writing `offset == 4` (Command) with I/O or Memory Space enable bits marks the device as claimed by its driver |
+| `32` | `SYS_PCI_BAR_INFO` | `sys(32, handle, bar_idx, query) -> u32 \| -1` | Query recorded BAR (`0..5`): `query=0` masked base address, `query=1` size in bytes (write-all-ones sizing), `query=2` type (`1`=I/O, `0`=MMIO), `query=3` raw BAR dword, `query=4` `(header_type << 16) \| (irq_pin << 8) \| irq_line` |
+| `33` | `SYS_HW_IO` | `sys(33, op, addr, val, ...) -> u32 \| -1` | x86 hardware I/O for PCI drivers (`-1` on TabComp/Triton): `0..2`=`inb/inw/inl`, `3..5`=`outb/outw/outl` (**restricted strictly to I/O BAR ranges of PCI devices claimed via `SYS_PCI_CFG_WRITE(hdl, 4, cmd)`**; any other port returns `-1`), `6..8`=`mmio_r8/16/32`, `9..11`=`mmio_w8/16/32` (auto-maps 4 MB page), `12`=`vm_to_phys(vm_ptr)`, `13`=`hda_register(mmio, rate, bdl_vm, pcm_vm)`, `14`=`hda_set_flags(flags)` |
+| `34` | `SYS_CLIP_IO` | `sys(34, cmd, buf_vm_ptr, len) -> n \| -1` | Browser host clipboard device (`cmd=0` probe -> `1` if present / `0` on bare-metal x86; `cmd=1` guest->host write; `cmd=2` host->guest read). Hummingbird: I/O ports `0x02B0..0x02B4` (`0x02B4 == 0xC1`); TabComp: TC-32 syscall `42`; Triton: Ports `33..35`. |

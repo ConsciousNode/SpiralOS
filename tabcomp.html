@@ -750,6 +750,9 @@
       this.ctx = null;
       this.channels = [];
       this.pcmCapture = [];
+      this.hostClipboard = '';
+      this.getHostClipboard = () => this.hostClipboard;
+      this.setHostClipboard = (t) => { this.hostClipboard = String(t || ''); };
       this.pcmTotalFrames = 0;
       this.nextPlayTime = 0;
     }
@@ -1507,6 +1510,9 @@
         : null;
       const memBuf = this.wasmMem ? this.wasmMem.buffer : new ArrayBuffer(16842752);
       this.ram = new Uint8Array(memBuf, 0, 16777216);
+      this.hostClipboard = '';
+      this.getHostClipboard = () => this.hostClipboard;
+      this.setHostClipboard = (t) => { this.hostClipboard = String(t || ''); };
       this.ramDV = new DataView(memBuf, 0, 16777216);
       this.ram32 = new Int32Array(memBuf, 0, 4194304);
       this.reg = new Int32Array(memBuf, 0x1000000, 16);
@@ -2531,6 +2537,32 @@
           for (let i = 0; i < nFrames * 2; i++) out[i] = dv.getInt16(i * 2, true);
           if (this.pcmSound) this.pcmSound.submitStereoI16(out, 22050);
           r[0] = nFrames;
+          break;
+        }
+        case 42: { // CLIP_IO(cmd=R0, physAddr=R1, len=R2)
+          const cmd = this.reg[0] | 0;
+          const phys = this.reg[1] >>> 0;
+          const len = this.reg[2] | 0;
+          if (cmd === 0) { this.reg[0] = 1; break; }
+          if (cmd === 1) {
+            const n = Math.max(0, Math.min(len, 24000));
+            let out = "";
+            for (let i = 0; i < n; i++) {
+              const a = (phys + i) >>> 0;
+              if (a < this.ram.length) out += String.fromCharCode(this.ram[a]);
+            }
+            this.hostClipboard = out;
+            this.reg[0] = n;
+          } else if (cmd === 2) {
+            const n = Math.max(0, Math.min(len, this.hostClipboard.length));
+            for (let i = 0; i < n; i++) {
+              const a = (phys + i) >>> 0;
+              if (a < this.ram.length) this.ram[a] = this.hostClipboard.charCodeAt(i) & 0xFF;
+            }
+            this.reg[0] = n;
+          } else {
+            this.reg[0] = -1;
+          }
           break;
         }
         default:

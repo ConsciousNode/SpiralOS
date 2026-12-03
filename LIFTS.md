@@ -31,3 +31,24 @@ All new 1.7/1.7.1 code was written from scratch against public hardware/format s
 - **`hummingbird.html`**: Added 8237 slave 16-bit DMA (`0xC0..0xDF`, page `0x89..0x8B`), Sound Blaster 16 (`0x224..0x22F`, IRQ 5, `pcmCapture`), Disk 2 (`disk2Image`, `INT 13h` `AH=41h/42h/43h/48h` on drive `0x81`), and Disk Tray UI (`window.spiralDiskTray`, 1.7.1 `walkDir` fix).
 - **`tabcomp.html`**: Added Disk 2 (`loadDisk2Image`/`ejectDisk2Image`, syscalls `37..39`), PCM audio (`TabCompSound`, syscalls `40..41`, `pcmCapture`), fixed `case 36` reboot copy to `2880*512`, and added Disk Tray UI (`window.spiralDiskTray`, 1.7.1 `walkDir` fix).
 - **`triton/spiralos-triton.html`**: Added Disk 2 Unit 1 (`Ports 28..29` + `17..20`) and PCM audio (`Ports 30..32`, `pcmCapture`) in both `TritonCPU` and `TritonWASM` (WAT + JS host triggers), plus Disk Tray UI (`window.spiralDiskTray`, 1.7.1 `walkDir` fix).
+
+---
+
+## 4. SpiralOS 1.8 "Full Send" (§1–§4) Provenance & Host Changes
+All 1.8 code was written clean-room from public specifications and datasheets (zero code copied from Linux, BSD, QEMU, or any GPL driver):
+- **Specifications referenced:**
+  - Z-Machine Standards Document 1.1 (§7 Output Streams, Stream 2 transcript & Header Flags 2 bit 0)
+  - PCI Local Bus Specification Rev 2.2/3.0 (Configuration Mechanism #1 `0xCF8`/`0xCFC`, Type 0 & Type 1 bridge headers, write-all-ones BAR sizing)
+  - Realtek RTL8139C(L)/RTL8139D(L) Datasheet (single RX ring `RBSTART`/`CAPR`/`CBR`, 4 TX descriptors `TSAD`/`TSD`, `IDR0..5`, `CR`/`RCR`/`IMR`/`ISR`)
+  - Realtek RTL8101E/RTL8102E/RTL8169S Datasheet (TX/RX 16-byte descriptor rings `TNPDS`/`RDSAR`/`TPPoll`, `OWN`/`EOR`/`FS`/`LS` flags, `TCR` chip version XID, `PHYAR`/`PHYStatus`)
+  - IETF RFC 826 (ARP), RFC 791 (IPv4), RFC 792 (ICMP), RFC 768 (UDP), RFC 2131 (DHCP), IEEE 802.3 (`0x88B5` local experimental EtherType)
+  - Intel High Definition Audio Specification Rev 1.0a (`GCTL.CRST`, `STATESTS`, CORB/RIRB rings, verb/widget graph discovery, Pin Configuration Default, EAPD, Output Stream `SD0` BDL + IOC)
+- **New SpiralOS modules:**
+  - `os/textview.sp`: Shared 1,000-line scrolling TextView GUI component (ABI slots `79..89`, used by Shell in `os/apps1.sp` and Zork in `os/apps/app_zork.sp`)
+  - `os/apps/app_eth.sp` (SAPP v2 `/apps/eth.spir`, proxied by `os/eth.sp`): Unified Ethernet layer (RTL8139 + RTL8169/8101E/8168) + ARP/IPv4/ICMP/UDP/DHCP + `/etc/net.conf` static fallback + StudioNet-over-Ethernet (`0x88B5`)
+  - `os/apps/app_hda.sp` (SAPP v2 `/apps/hda.spir`, proxied by `os/audio.sp`): Intel HDA 1.0a controller & generic codec graph-walk driver (SB16 probed first, then HDA)
+- **Host page changes (`tools/patch_18_hosts.py`):**
+  - `hummingbird.html`: Added `ClipboardDevice` (`0x02B0..0x02B4`), upgraded `PCIBus` with PCI-to-PCI bridge (`00:03.0` -> Bus 1), Intel HDA (`00:04.0`), bridged NIC (`01:00.0`), and generic BAR sizing; added `RTL8139Device`, `RTL8169Device`, `VirtualEthLAN`, independent `VirtualLanRouter` (Jaccard vs `os/apps/app_eth.sp`: `0.023`), `IntelHDADevice` + documented 4-widget codec + Web Audio output, and toolbar controls (`#sel-nic-mode`, `#sel-audio-mode`, `#btn-clip-sync`).
+  - `tabcomp.html`: Added `ClipboardDevice` via TC-32 syscall `42` (`hostClipboard`, `getHostClipboard`/`setHostClipboard`, RAM-bounded to guest-passed pointer).
+  - `triton/spiralos-triton.html`: Added `ClipboardDevice` via Ports `33..35` (`clipAddr`/`clipLen`/`clipCmd`, `getHostClipboard`/`setHostClipboard`).
+- **Frozen files untouched:** `tests/harness.js` and all existing test files are unchanged.

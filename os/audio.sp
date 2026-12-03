@@ -10,6 +10,7 @@
 
 const PC_AUDIO_DROP_LAST = 0;
 const PC_AUDIO_SWAP_PAN  = 0;
+const PC_HDA_NO_STOP     = 0;
 
 const AUD_MAX_CH     = 8;
 const AUD_CH_BASE    = 0x047A00; // 8 channels * 40 bytes = 320 B (0x047A00..0x047B3F)
@@ -26,7 +27,71 @@ const AUD_CH_STRIDE  = 40;
 // 32: loop_start (in samples)
 // 36: loop_len (in samples, 0 = no loop)
 
-int g_aud_mix_buf;
+int g_aud_mix_buf; int g_aud_vol; int g_aud_mute; int g_aud_vol_init; int g_hda_info_buf; int g_hda_mod_base; int g_hda_mod_fn; int g_aud_stop_at_ms;
+
+
+int audio_is_hda() { return g_hda_info_buf != 0 && r32(g_hda_info_buf) != 0; }
+
+int audio_eff_vol() {
+  if (g_aud_vol_init == 0) { g_aud_vol = 50; g_aud_mute = 0; g_aud_vol_init = 1; }
+  if (g_aud_mute != 0) return 0;
+  return g_aud_vol;
+}
+
+void audio_hda_stop() {
+  g_aud_stop_at_ms = 0;
+  if (PC_HDA_NO_STOP == 0 && audio_is_hda() != 0) hal_audio_write(0, 0);
+}
+
+void audio_idle_poll() {
+  if (g_aud_stop_at_ms != 0 && hal_time() >= g_aud_stop_at_ms) audio_hda_stop();
+}
+
+void audio_apply_hw() {
+  int ev = audio_eff_vol();
+  if (g_hda_mod_fn != 0) icall(g_aud_vol, g_aud_mute, 0, g_hda_mod_fn);
+  if (hal_info(0) == 2) sys(33, 15, (ev * 15) / 100, 0);
+  if (ev == 0) audio_hda_stop();
+}
+
+void audio_save_conf() {
+  int b = 0x044C00;
+  int p = srrp_kv(b, 0, "vol=", g_aud_vol); w8(b + p, 10);
+  p = srrp_kv(b, p + 1, "mute=", g_aud_mute); w8(b + p, 10);
+  fs_write("/etc/audio.conf", b, p + 1);
+}
+
+void audio_load_conf() {
+  g_aud_vol = 50; g_aud_mute = 0; g_aud_vol_init = 1;
+  int fi = fs_find("/etc/audio.conf");
+  if (fi >= 0) {
+    int ptr = fs_entry_data_ptr(fi); int sz = fs_entry_size(fi); int p = 0;
+    while (p + 5 <= sz) {
+      int c = r8(ptr + p);
+      if (c == 118 && r8(ptr + p + 3) == 61) {
+        int v = 0; int k = p + 4;
+        while (k < sz && r8(ptr + k) >= 48 && r8(ptr + k) <= 57) { v = v * 10 + r8(ptr + k) - 48; k = k + 1; }
+        if (v > 100) v = 100; g_aud_vol = v;
+      } else if (c == 109 && r8(ptr + p + 4) == 61) {
+        g_aud_mute = (r8(ptr + p + 5) == 49);
+      }
+      while (p < sz && r8(ptr + p) != 10) p = p + 1;
+      p = p + 1;
+    }
+  }
+  audio_apply_hw();
+}
+
+void audio_set_vol(int v) {
+  audio_eff_vol();
+  if (v < 0) v = 0; if (v > 100) v = 100;
+  g_aud_vol = v; audio_apply_hw(); audio_save_conf();
+}
+
+void audio_toggle_mute() {
+  audio_eff_vol();
+  g_aud_mute = (g_aud_mute == 0); audio_apply_hw(); audio_save_conf();
+}
 
 int audio_caps() {
   return hal_audio_info(0);
@@ -44,7 +109,7 @@ void audio_reset() {
 
 int audio_ensure_buf() {
   if (g_aud_mix_buf == 0) {
-    g_aud_mix_buf = heap_alloc(4096); // up to 1024 stereo 16-bit frames per chunk
+    g_aud_mix_buf = heap_alloc(8192); // up to 1024 stereo 16-bit frames per chunk
   }
   return g_aud_mix_buf;
 }
@@ -143,6 +208,8 @@ int audio_mix_render(int dst_buf, int num_frames) {
       mix_l = mix_l + ((s * l_gain) >> 8);
       mix_r = mix_r + ((s * r_gain) >> 8);
     }
+    int ev = audio_eff_vol();
+    if (ev != 100) { mix_l = (mix_l * ev) / 100; mix_r = (mix_r * ev) / 100; }
     if (mix_l > 32767) mix_l = 32767;
     if (mix_l < -32768) mix_l = -32768;
     if (mix_r > 32767) mix_r = 32767;
@@ -174,6 +241,9 @@ int audio_mix_submit(int num_frames) {
     total = total + w;
     rem = rem - chunk;
   }
+  if (total > 0 && audio_is_hda() != 0) {
+    g_aud_stop_at_ms = hal_time() + (total * 1000) / 22050 + 40;
+  }
   return total;
 }
 
@@ -199,10 +269,10 @@ int audio_tone(int freq_hz, int dur_ms) {
   int sent = 0;
   while (rem > 0) {
     int chunk = rem;
-    if (chunk > 512) chunk = 512;
+    if (chunk > 2048) chunk = 2048;
     for (int i = 0; i < chunk; i++) {
-      int v = 6000;
-      if (((phase / half_per) & 1) != 0) v = -6000;
+      int v = (6000 * audio_eff_vol()) / 100;
+      if (((phase / half_per) & 1) != 0) v = -v;
       int off = buf + i * 4;
       w8(off + 0, v & 0xFF);
       w8(off + 1, (v >>> 8) & 0xFF);
@@ -212,8 +282,25 @@ int audio_tone(int freq_hz, int dur_ms) {
     }
     int w = hal_audio_write(buf, chunk);
     if (w < 0) return w;
+    if (audio_is_hda() != 0) {
+      int cms = (chunk * 550) / rate;
+      if (cms < 2) cms = 2;
+      int t0 = hal_time();
+      for (int wi = 0; wi < 4000; wi++) { if (hal_time() - t0 >= cms) break; hal_yield(); }
+    }
     sent = sent + w;
     rem = rem - chunk;
   }
+  audio_hda_stop();
   return sent;
+}
+
+// ============================================================================
+// Intel HDA Driver Proxy (loads /apps/hda.spir SAPP v2 driver module)
+void hda_init_drv() {
+  g_hda_info_buf = heap_alloc(32);
+  if (g_hda_info_buf != 0) hal_memset(g_hda_info_buf, 0, 32);
+  g_hda_mod_base = app_load_path("/apps/hda.spir", g_hda_info_buf);
+  if (g_hda_mod_base != 0) g_hda_mod_fn = g_hda_mod_base + r32(g_hda_mod_base + 0x34);
+  audio_load_conf();
 }

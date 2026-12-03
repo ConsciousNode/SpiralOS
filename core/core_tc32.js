@@ -785,6 +785,7 @@ function buildTC32Core(customBanner = "SpiralOS 1.6") {
   emitI(0x1B, 0, 6, 25); emitJ(0x27, "sys_25_disk2_write");
   emitI(0x1B, 0, 6, 26); emitJ(0x27, "sys_26_audio_info");
   emitI(0x1B, 0, 6, 27); emitJ(0x27, "sys_27_audio_write");
+  emitI(0x1B, 0, 6, 34); emitJ(0x27, "sys_34_clip_io");
 
   emitImm32(0, -1);
   emitJ(0x26, "sys_push_r0");
@@ -1404,6 +1405,15 @@ function buildTC32Core(customBanner = "SpiralOS 1.6") {
   emitR(0x05, 0, 0, 8);
   emitI(0x20, 1, 7, 4);
   emitSys(41);
+  emitJ(0x26, "sys_push_r0");
+
+  // SYS 34: CLIP_IO(cmd, buf_vm_ptr, len) -> TC-32 SYS 42
+  label("sys_34_clip_io");
+  emitI(0x20, 0, 7, 0);
+  emitI(0x20, 1, 7, 4);
+  emitR(0x05, 1, 1, 8);
+  emitI(0x20, 2, 7, 8);
+  emitSys(42);
   emitJ(0x26, "sys_push_r0");
 
   // ==========================================================================

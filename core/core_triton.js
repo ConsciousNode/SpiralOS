@@ -178,7 +178,7 @@ const ADDR_INIT_PAL     = 1380; // 768 trytes (1380..2147)
 const ADDR_CODE_START   = 2160; // Main Triton Core code start (2160..6650)
 
 // 256-entry fast byte/nibble tables (computed by guest at boot in 6800..9615, all < 9841!)
-const TAB_PAL_LUT       = 9750; // 256 trytes: mapped 729-color palette entries (9000..9255, < 9841)
+const TAB_PAL_LUT       = 9800; // 256 trytes: mapped 729-color palette entries (9000..9255, < 9841)
 const ADDR_FONT_SERIF   = 10100; // 1536 trytes: CNSW Serif 8x16 font bank (9300..10835)
 const TAB_BASE          = 12500; // Base for 10x256-entry bitwise/nibble tables (12000..14559, above all code)
 const OFF_NIB_LO        = 0;    // 256 trytes: b & 15
@@ -1616,6 +1616,8 @@ function buildTritonCore(options = {}) {
   emit("JZX sys_26");
   emit("CMPI R1, #27");
   emit("JZX sys_27");
+  emit("CMPI R1, #34");
+  emit("JZX sys_34");
   emit("CMPI R1, #21");
   emit("JPX sys_unknown");
   emit("MULI R1, R1, #3");
@@ -2670,6 +2672,19 @@ function buildTritonCore(options = {}) {
   emit("LI R3, #1");
   emit("OUT R3, #32"); // AUDIO_CMD = submit
   emit("MOV R0, R2");
+  emit("JMP sys_push_r0");
+
+  // SYS 34: CLIP_IO(cmd, buf_vm_ptr, len) -> Ports 33, 34, 35
+  label("sys_34");
+  emitLoadU32(4, 7, 0, 0);
+  emitLoadU32(1, 7, 4, 0);
+  emitLoadU32(2, 7, 8, 0);
+  emitImm27(3, TRITON_VM_BASE);
+  emit("ADD R1, R1, R3");
+  emit("OUT R1, #33");
+  emit("OUT R2, #34");
+  emit("OUT R4, #35");
+  emit("IN R0, #35");
   emit("JMP sys_push_r0");
 
   lines.push(`.org ${ADDR_FONT_SERIF}`);

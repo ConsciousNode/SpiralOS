@@ -116,6 +116,8 @@ int g_sh_cmd_cnt;
 int g_sh_cmd_nav;
 int g_paint_dirty;
 int g_dlg_scroll;
+int g_shell_tv;
+int g_sh_paste_pend;
 
 void clip_copy_bytes(int src_ptr, int len, int from_shell) {
   if (len < 0) len = 0;
@@ -127,9 +129,14 @@ void clip_copy_bytes(int src_ptr, int len, int from_shell) {
   if (len > 0) hal_memcpy(NOTES_CLIP_BUF, src_ptr, len);
   w8(NOTES_CLIP_BUF + len, 0);
   g_notes_clip_len = len;
+  hal_clip_io(1, NOTES_CLIP_BUF, len);
 }
 
 int clip_paste_buf(int dst_buf, int cur_len, int max_len, int cur_pos) {
+  if (hal_clip_io(0, 0, 0) == 1) {
+    int hlen = hal_clip_io(2, NOTES_CLIP_BUF, 24000);
+    if (hlen > 0) { g_notes_clip_len = hlen; w8(NOTES_CLIP_BUF + hlen, 0); }
+  }
   int clen = g_notes_clip_len;
   if (clen <= 0) return cur_len;
   if (cur_len + clen > max_len) clen = max_len - cur_len;
@@ -446,6 +453,7 @@ void shell_print(int msg_str) {
   int hlen = hal_strlen(msg_str);
   if (hlen > 92) hlen = 92;
   hal_memcpy(hdst, msg_str, hlen);
+  if (g_shell_tv != 0) tv_append_line(g_shell_tv, msg_str);
 }
 
 // from spiralos/os/apps1.sp:98-194 (extended for StudioNet 1.0 shell commands)
@@ -643,6 +651,12 @@ void shell_split_two_args(int s, int a1, int a2) {
 }
 
 
+int sh_app_ip(int ob, int op, int ip) {
+  op = srrp_append_int(ob, op, (ip >>> 24) & 255); w8(ob + op, 46); op = op + 1;
+  op = srrp_append_int(ob, op, (ip >>> 16) & 255); w8(ob + op, 46); op = op + 1;
+  op = srrp_append_int(ob, op, (ip >>> 8) & 255);  w8(ob + op, 46); op = op + 1;
+  return srrp_append_int(ob, op, ip & 255);
+}
 void shell_exec_cmd(int cmd_str) {
   while (r8(cmd_str) == 32) cmd_str = cmd_str + 1;
   if (r8(cmd_str) == 0) return;
@@ -717,6 +731,20 @@ void shell_exec_cmd(int cmd_str) {
     return;
   }
   if (hal_strcmp(cmd_str, "ping") || match_prefix(cmd_str, "ping ")) {
+    if (match_prefix(cmd_str, "ping ")) {
+      int tip = eth_parse_ip(cmd_str + 5);
+      if (tip != 0) {
+        if (eth_type() == 0) { shell_print("ping: no card"); return; }
+        for (int sq = 1; sq <= 3; sq++) {
+          int rtt = eth_ping(tip, sq); int ob = sh_buf(); int op = 0;
+          if (rtt >= 0) { op = srrp_kv(ob, op, "reply seq=", sq); op = srrp_kv(ob, op, " ms=", rtt); }
+          else if (rtt == -2) op = srrp_append_str(ob, op, "ping: ARP timeout");
+          else op = srrp_append_str(ob, op, "ping: timeout");
+          w8(ob + op, 0); shell_print(ob);
+        }
+        return;
+      }
+    }
     int ptarget = sns_resolve("peer");
     if (match_prefix(cmd_str, "ping ")) {
       ptarget = sns_resolve(cmd_str + 5);
@@ -1076,6 +1104,11 @@ void shell_exec_cmd(int cmd_str) {
     shell_print(sb);
     return;
   }
+  if (hal_strcmp(cmd_str, "scumm") || match_prefix(cmd_str, "scumm ")) {
+    if (hal_strcmp(cmd_str, "scumm")) shell_launch_path(APP_SCUMM, "/shelf/vault");
+    else { int sa = cmd_str + 6; while (r8(sa) == 32) sa = sa + 1; shell_launch_path(APP_SCUMM, sa); }
+    return;
+  }
   if (hal_strcmp(cmd_str, "z") || match_prefix(cmd_str, "z ")) {
     if (hal_strcmp(cmd_str, "z")) {
       shell_launch_path(APP_ZORK, "/games/zork1.z3");
@@ -1108,7 +1141,7 @@ void shell_exec_cmd(int cmd_str) {
     return;
   }
   if (hal_strcmp(cmd_str, "beep") || match_prefix(cmd_str, "tone ")) {
-    int rc = audio_tone(440, 120);
+    int rc = audio_tone(440, 90);
     if (rc < 0) shell_print("No audio device");
     else shell_print("Tone played");
     return;
@@ -1180,6 +1213,7 @@ void shell_exec_cmd(int cmd_str) {
   if (hal_strcmp(cmd_str, "clear")) {
     hal_memset(SHELL_OUT_BUF, 0, 5 * 48);
     hal_memset(SHELL_HIST_BUF, 0, 32 * 96);
+    if (g_shell_tv != 0) tv_clear(g_shell_tv);
     g_shell_lines = 0;
     g_shell_hist_cnt = 0;
     g_shell_scroll = 0;
@@ -1200,6 +1234,85 @@ void shell_exec_cmd(int cmd_str) {
     os_shutdown();
     return;
   }
+  if (hal_strcmp(cmd_str, "lspci")) {
+    int cnt = 0;
+    for (int pi = 0; pi < 48; pi++) {
+      int h = sys(29, -1, 0, pi);
+      if (h < 0) break;
+      int bdf = sys(30, h, -1); int id = sys(30, h, 0); int cc = (sys(30, h, 8) >>> 16) & 65535;
+      int ven = id & 65535; int did = (id >>> 16) & 65535;
+      int ob = sh_buf(); int op = clk_append_2d(ob, 0, (bdf >>> 16) & 255, 58);
+      op = clk_append_2d(ob, op, (bdf >>> 8) & 255, 46); op = srrp_append_int(ob, op, bdf & 7);
+      op = srrp_append_str(ob, op, " "); hal_itoa(cc, NUM_STR_BUF, 16); op = srrp_append_str(ob, op, NUM_STR_BUF);
+      op = srrp_append_str(ob, op, " "); hal_itoa(ven, NUM_STR_BUF, 16); op = srrp_append_str(ob, op, NUM_STR_BUF);
+      w8(ob + op, 58); op = op + 1; hal_itoa(did, NUM_STR_BUF, 16); op = srrp_append_str(ob, op, NUM_STR_BUF);
+      if (ven == 0x10EC && did == 0x8139) op = srrp_append_str(ob, op, " RTL8139");
+      else if (ven == 0x10EC && did == 0x8136) op = srrp_append_str(ob, op, " RTL8101E");
+      else if (cc == 0x0403) op = srrp_append_str(ob, op, " HDA");
+      else if (cc == 0x0300) op = srrp_append_str(ob, op, " VGA");
+      else if (cc == 0x0604) op = srrp_append_str(ob, op, " Bridge");
+      w8(ob + op, 0); shell_print(ob); cnt = cnt + 1;
+    }
+    if (cnt == 0) shell_print("No PCI");
+    return;
+  }
+  if (hal_strcmp(cmd_str, "ifconfig") || hal_strcmp(cmd_str, "net")) {
+    if (eth_type() == 0) { shell_print("eth0: no card"); return; }
+    int ob = sh_buf(); int op = 0; if (eth_type() == 1) op = srrp_append_str(ob, 0, "RTL8139 "); else op = srrp_append_str(ob, 0, "RTL8169 ");
+    for (int mi = 0; mi < 6; mi++) {
+      int mb = r8(r32(g_eth_info_buf + 4) + mi); if (mb < 16) { w8(ob + op, 48); op = op + 1; }
+      hal_itoa(mb, NUM_STR_BUF, 16); op = srrp_append_str(ob, op, NUM_STR_BUF);
+      if (mi < 5) { w8(ob + op, 58); op = op + 1; }
+    }
+    op = srrp_kv(ob, op, " spd=", r32(g_eth_info_buf + 8)); w8(ob + op, 0); shell_print(ob);
+    int ob2 = sh_buf(); int op2 = srrp_append_str(ob2, 0, "ip="); op2 = sh_app_ip(ob2, op2, r32(g_eth_info_buf + 12));
+    op2 = srrp_append_str(ob2, op2, " gw="); op2 = sh_app_ip(ob2, op2, r32(g_eth_info_buf + 16));
+    op2 = srrp_kv(ob2, op2, " rx=", r32(g_eth_info_buf + 20)); op2 = srrp_kv(ob2, op2, " err=", r32(g_eth_info_buf + 28));
+    w8(ob2 + op2, 0); shell_print(ob2); return;
+  }
+  if (hal_strcmp(cmd_str, "vol") || match_prefix(cmd_str, "vol ")) {
+    if (match_prefix(cmd_str, "vol ")) {
+      int p = 4; while (r8(cmd_str + p) == 32) p = p + 1;
+      int v = 0; int got = 0;
+      while (r8(cmd_str + p) >= 48 && r8(cmd_str + p) <= 57) { v = v * 10 + (r8(cmd_str + p) - 48); p = p + 1; got = 1; }
+      if (got != 0) audio_set_vol(v);
+    }
+    int vb = sh_buf(); int vp = srrp_kv(vb, 0, "vol=", g_aud_vol);
+    vp = srrp_kv(vb, vp, " mute=", g_aud_mute); w8(vb + vp, 0); shell_print(vb); return;
+  }
+  if (hal_strcmp(cmd_str, "mute")) {
+    audio_toggle_mute();
+    int mb = sh_buf(); int mp = srrp_kv(mb, 0, "vol=", g_aud_vol);
+    mp = srrp_kv(mb, mp, " mute=", g_aud_mute); w8(mb + mp, 0); shell_print(mb); return;
+  }
+  if (hal_strcmp(cmd_str, "audio")) {
+    if (hal_audio_info(0) == 0) {
+      int st = r32(g_hda_info_buf + 28);
+      if (st > 0 && st < 9) { int ob0 = sh_buf(); int op0 = srrp_kv(ob0, 0, "audio: no audio (hda stage=", st); w8(ob0 + op0, 41); w8(ob0 + op0 + 1, 0); shell_print(ob0); }
+      else shell_print("audio: no audio");
+      return;
+    }
+    int ob = sh_buf(); int op = 0;
+    if (r32(g_hda_info_buf + 0) != 0) {
+      op = srrp_append_str(ob, 0, "HDA "); hal_itoa(r32(g_hda_info_buf + 4), NUM_STR_BUF, 16); op = srrp_append_str(ob, op, NUM_STR_BUF);
+      op = srrp_kv(ob, op, " D", r32(g_hda_info_buf + 8)); op = srrp_kv(ob, op, "->P", r32(g_hda_info_buf + 16)); op = srrp_kv(ob, op, " Hz=", r32(g_hda_info_buf + 20)); op = srrp_kv(ob, op, " stage=", r32(g_hda_info_buf + 28));
+    } else { op = srrp_kv(ob, 0, "SB16/PCM Hz=", audio_rate()); }
+    w8(ob + op, 0); shell_print(ob); return;
+  }
+  if (hal_strcmp(cmd_str, "transcript") || match_prefix(cmd_str, "transcript ")) {
+    int tp = "/home/shell-transcript.txt"; if (hal_disk2_info(0) > 0) tp = "/shelf/shell-transcript.txt";
+    if (r8(cmd_str + 10) == 32 && r8(cmd_str + 11) != 0) tp = cmd_str + 11;
+    if (tv_save_transcript(g_shell_tv, tp) >= 0) shell_print("Transcript saved"); else shell_print("Save err");
+    return;
+  }
+  if (match_prefix(cmd_str, "seq ")) {
+    int n = 0; int si = 4;
+    while (r8(cmd_str + si) >= 48 && r8(cmd_str + si) <= 57) { n = n * 10 + (r8(cmd_str + si) - 48); si = si + 1; }
+    if (n > 2000) n = 2000;
+    for (int q = 1; q <= n; q++) { int ob = sh_buf(); int op = srrp_kv(ob, 0, "L", q); w8(ob + op, 0); shell_print(ob); }
+    return;
+  }
+
   shell_print("Unknown cmd (type 'help')");
 }
 
@@ -1242,6 +1355,9 @@ void apps1_init() {
   hal_memcpy(SHELL_OUT_BUF, vstr, vlen);
   g_shell_lines = 1;
   g_shell_hist_cnt = 0;
+  g_sh_paste_pend = 0;
+  g_shell_tv = tv_create(1000, 65536);
+  if (g_shell_tv != 0) tv_append_line(g_shell_tv, vstr);
 
   g_paint_color = 14;
   hal_memset(PAINT_CANVAS, 16, 96 * 56);
@@ -1262,54 +1378,35 @@ int clk_append_2d(int dst, int dp, int val, int sep) {
 // 1.2 F1: Soft-wrap shell output lines to inner width, recompute on resize,
 // scroll so newest wrapped lines and prompt are always visible, and scroll
 // the input line horizontally when longer than the inner width.
+void app_click_shell(int wid, int rx, int ry, int is_drag) {
+  int ww = win_w[wid]; int wh = win_h[wid];
+  if (is_drag == 0 && ry >= 14 && ry < 24 && rx >= ww - 46 && rx < ww - 6) {
+    int tpath = "/home/shell-transcript.txt";
+    if (hal_disk2_info(0) > 0) tpath = "/shelf/shell-transcript.txt";
+    tv_save_transcript(g_shell_tv, tpath);
+    shell_print("Transcript saved");
+    return;
+  }
+  int th = wh - 38;
+  if (th < 10) th = 10;
+  tv_mouse(g_shell_tv, rx - 4, ry - 24, ww - 8, th, 10, is_drag, 0);
+}
+
 void app_draw_shell(int x, int y, int w, int h) {
   gui_set_win(x, y, w, h);
-  if (w <= 12 || h <= 24) return;
-  hal_rect(x + 4, y + 15, w - 8, h - 19, 0);
-  gui_reg_ctl(4, 15, w - 8, h - 19, 0);
+  if (w <= 12 || h <= 36) return;
+  hal_rect(x + 4, y + 14, w - 8, 10, 8);
+  hal_str(x + 6, y + 15, "Shell", 15, -1);
+  hal_rect(x + w - 46, y + 14, 40, 10, 7);
+  hal_str(x + w - 42, y + 15, "Save", 0, -1);
+  int th = h - 38;
+  if (th < 10) th = 10;
+  tv_draw(g_shell_tv, x + 4, y + 24, w - 8, th, 10, 0, 10);
+  gui_reg_ctl(4, h - 14, w - 8, 12, 0);
+  hal_rect(x + 4, y + h - 14, w - 8, 11, 0);
   int max_cols = (w - 14) / 8;
-  int max_rows = (h - 20) / 10;
-  if (max_cols < 1 || max_rows < 1) return;
-
-  int avail_out = max_rows - 1;
-  int total_wrapped = 0;
-  for (int i = 0; i < g_shell_hist_cnt; i++) {
-    int lptr = SHELL_HIST_BUF + i * 96;
-    int slen = hal_strlen(lptr);
-    int wrows = 1;
-    if (slen > 0) wrows = (slen + max_cols - 1) / max_cols;
-    total_wrapped = total_wrapped + wrows;
-  }
-
-  int skip_rows = 0;
-  if (total_wrapped > avail_out) {
-    skip_rows = total_wrapped - avail_out - g_shell_scroll;
-    if (skip_rows < 0) skip_rows = 0;
-  }
-
-  int cur_wrow = 0;
-  int drawn_rows = 0;
-  for (int j = 0; j < g_shell_hist_cnt; j++) {
-    int lptr2 = SHELL_HIST_BUF + j * 96;
-    int slen2 = hal_strlen(lptr2);
-    int wrows2 = 1;
-    if (slen2 > 0) wrows2 = (slen2 + max_cols - 1) / max_cols;
-    for (int r = 0; r < wrows2; r++) {
-      if (cur_wrow >= skip_rows && drawn_rows < avail_out) {
-        int ry = y + 18 + drawn_rows * 10;
-        int start_c = r * max_cols;
-        int rem_c = slen2 - start_c;
-        if (rem_c > max_cols) rem_c = max_cols;
-        if (rem_c > 0) {
-          gui_str_clip(x + 6, ry, lptr2 + start_c, rem_c, 10, -1);
-        }
-        drawn_rows = drawn_rows + 1;
-      }
-      cur_wrow = cur_wrow + 1;
-    }
-  }
-
-  int py = y + 18 + drawn_rows * 10;
+  if (max_cols < 1) return;
+  int py = y + h - 12;
   gui_str_clip(x + 6, py, "$ ", max_cols, 14, -1);
   if (max_cols >= 3) {
     int in_cols = max_cols - 3;
@@ -1335,7 +1432,7 @@ void app_draw_shell(int x, int y, int w, int h) {
       hal_rect(x + 22 + cpos * 8, py + 7, 6, 2, 14);
     }
   }
-  gui_draw_vscroll(w - 8, 15, h - 19, skip_rows, avail_out, total_wrapped + 1);
+
 }
 
 void shell_tab_complete() {
@@ -1413,6 +1510,7 @@ void app_key_shell(int ascii, int vk, int mods) {
   if ((mods & 2) != 0 && ascii >= 65) ca = ascii & 31;
   if (ca == 1) { g_shell_sel_a = 0; g_shell_sel_b = g_shell_in_len; g_shell_cursor = g_shell_in_len; return; }
   if (ca == 3) {
+    if (g_shell_tv != 0) { int cl = tv_copy_sel(g_shell_tv); if (cl > 0) { g_notes_clip_len = cl; return; } }
     int a = g_shell_sel_a; int b = g_shell_sel_b;
     if (a > b) { int t = a; a = b; b = t; }
     if (b > a) clip_copy_bytes(SHELL_IN_BUF + a, b - a, 1);
@@ -1430,7 +1528,42 @@ void app_key_shell(int ascii, int vk, int mods) {
     if (b > a) { clip_copy_bytes(SHELL_IN_BUF + a, b - a, 1); shell_delete_sel(); }
     return;
   }
+  if (g_sh_paste_pend != 0) {
+    g_sh_paste_pend = 0;
+    if (ascii == 'y' || ascii == 'Y' || ascii == 13) {
+      int p = 0;
+      while (p < g_notes_clip_len) {
+        int ls = p;
+        while (p < g_notes_clip_len && r8(NOTES_CLIP_BUF + p) != 10) p = p + 1;
+        int ll = p - ls;
+        if (ll > 120) ll = 120;
+        if (ll > 0) {
+          int cb = SRRP_SCRATCH_BUF + 0xB00;
+          hal_memcpy(cb, NOTES_CLIP_BUF + ls, ll);
+          w8(cb + ll, 0);
+          shell_exec_cmd(cb);
+        }
+        if (p < g_notes_clip_len) p = p + 1;
+      }
+    } else {
+      shell_print("Paste cancelled");
+    }
+    return;
+  }
   if (ca == 22) {
+    if (hal_clip_io(0, 0, 0) == 1) {
+      int hl = hal_clip_io(2, NOTES_CLIP_BUF, 24000);
+      if (hl > 0) { g_notes_clip_len = hl; w8(NOTES_CLIP_BUF + hl, 0); }
+    }
+    int nl_cnt = 0;
+    for (int pi = 0; pi < g_notes_clip_len; pi++) {
+      if (r8(NOTES_CLIP_BUF + pi) == 10) nl_cnt = nl_cnt + 1;
+    }
+    if (nl_cnt > 0) {
+      g_sh_paste_pend = 1;
+      shell_print("Paste multiline cmds? (y/n)");
+      return;
+    }
     if (g_shell_sel_a != g_shell_sel_b) shell_delete_sel();
     int old_l = g_shell_in_len;
     g_shell_in_len = clip_paste_buf(SHELL_IN_BUF, g_shell_in_len, 120, g_shell_cursor);
@@ -1456,8 +1589,8 @@ void app_key_shell(int ascii, int vk, int mods) {
     g_shell_sel_b = g_shell_cursor;
     return;
   }
-  if (vk == 33) { g_shell_scroll = g_shell_scroll + 3; return; }
-  if (vk == 34) { g_shell_scroll = g_shell_scroll - 3; if (g_shell_scroll < 0) g_shell_scroll = 0; return; }
+  if (vk == 33) { if (g_shell_tv != 0) tv_scroll_by(g_shell_tv, -5); return; }
+  if (vk == 34) { if (g_shell_tv != 0) tv_scroll_by(g_shell_tv, 5); return; }
   if (vk == 37) { if (g_shell_cursor > 0) g_shell_cursor = g_shell_cursor - 1; shell_sync_sel(mods); return; }
   if (vk == 39) { if (g_shell_cursor < g_shell_in_len) g_shell_cursor = g_shell_cursor + 1; shell_sync_sel(mods); return; }
   if (vk == 36) { g_shell_cursor = 0; shell_sync_sel(mods); return; }

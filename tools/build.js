@@ -180,7 +180,7 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
 
   // 1. Build all three Native Cores (TC-32, x86, and Triton T3)
   const tc32Core = buildTC32Core();
-  const x86Core = buildX86Core("SpiralOS 1.7", { brokenTimeMs: pcMode === "b", brokenShutdownReturn: pcMode === "g" });
+  const x86Core = buildX86Core("SpiralOS 1.8", { brokenTimeMs: pcMode === "b", brokenShutdownReturn: pcMode === "g", pciBus0Only: pcMode === "pci0", hwIoUnrestricted: pcMode === "hwio_open", hwIoMmioUnrestricted: pcMode === "hwio_mmio_open" });
   const tritonCore = buildTritonCore();
 
   // 2. Populate SpiralFS (768 KB usable volume across Sectors 320..1919, skipping 960..1023)
@@ -194,6 +194,8 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
     ["os/audio.sp",  "/src/audio.sp"],
     ["os/gui.sp",    "/src/gui.sp"],
     ["os/wm.sp",     "/src/wm.sp"],
+    ["os/eth.sp",    "/src/eth.sp"],
+    ["os/textview.sp", "/src/textview.sp"],
     ["os/net.sp",    "/src/net.sp"],
     ["os/cc.sp",     "/src/cc.sp"],
     ["os/asm.sp",    "/src/asm.sp"],
@@ -215,6 +217,19 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
     if (pcMode === "fat2" && diskRel === "os/fat.sp") content = content.replace("const PC_FAT_TRUNC_83 = 0;", "const PC_FAT_TRUNC_83 = 1;");
     if (pcMode === "aud1" && diskRel === "os/audio.sp") content = content.replace("const PC_AUDIO_DROP_LAST = 0;", "const PC_AUDIO_DROP_LAST = 1;");
     if (pcMode === "aud2" && diskRel === "os/audio.sp") content = content.replace("const PC_AUDIO_SWAP_PAN  = 0;", "const PC_AUDIO_SWAP_PAN  = 1;");
+    if (pcMode === "hda_no_stop" && diskRel === "os/audio.sp") content = content.replace("const PC_HDA_NO_STOP     = 0;", "const PC_HDA_NO_STOP     = 1;");
+    if (pcMode === "tv_drop" && diskRel === "os/textview.sp") content = content.replace("const PC_TV_DROP_EARLY = 0;", "const PC_TV_DROP_EARLY = 1;");
+    if (pcMode === "tv_copy" && diskRel === "os/textview.sp") content = content.replace("const PC_TV_COPY_SHORT = 0;", "const PC_TV_COPY_SHORT = 1;");
+    if (pcMode === "r8139_rx" && diskRel === "os/eth.sp") content = content.replace("const PC_RTL8139_BAD_RXPTR = 0;", "const PC_RTL8139_BAD_RXPTR = 1;");
+    if (pcMode === "r8169_own" && diskRel === "os/eth.sp") content = content.replace("const PC_RTL8169_NO_OWN    = 0;", "const PC_RTL8169_NO_OWN    = 1;");
+    if (pcMode === "arp_mac" && diskRel === "os/eth.sp") content = content.replace("const PC_ARP_WRONG_MAC     = 0;", "const PC_ARP_WRONG_MAC     = 1;");
+    if (pcMode === "icmp_len" && diskRel === "os/eth.sp") content = content.replace("const PC_ICMP_BAD_LEN      = 0;", "const PC_ICMP_BAD_LEN      = 1;");
+    if (pcMode === "no_8139" && diskRel === "os/eth.sp") content = content.replace("const ETH_ENABLE_RTL8139   = 1;", "const ETH_ENABLE_RTL8139   = 0;");
+    if (pcMode === "no_8169" && diskRel === "os/eth.sp") content = content.replace("const ETH_ENABLE_RTL8169   = 1;", "const ETH_ENABLE_RTL8169   = 0;");
+    if (pcMode === "no_hda" && diskRel === "os/audio.sp") content = content.replace("const HDA_ENABLE         = 1;", "const HDA_ENABLE         = 0;");
+    if (pcMode === "hda_no_ioc" && diskRel === "os/audio.sp") content = content.replace("const PC_HDA_NO_IOC      = 0;", "const PC_HDA_NO_IOC      = 1;");
+    if (pcMode === "hda_bad_ch" && diskRel === "os/audio.sp") content = content.replace("const PC_HDA_BAD_CH      = 0;", "const PC_HDA_BAD_CH      = 1;");
+    if (pcMode === "hda_corbwp" && diskRel === "os/audio.sp") content = content.replace("const PC_HDA_CORBWP_OFF1 = 0;", "const PC_HDA_CORBWP_OFF1 = 1;");
     const cap = Math.max(1024, (content.length + 512) & ~511);
     spfs.writeFile(vfsPath, content, cap);
   }
@@ -295,7 +310,7 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
   const loadableAppNames = [
     "about", "calc", "clock", "sysmon", "theme", "viewer",
     "build", "transfer", "snake", "paint", "blocks", "solitaire",
-    "notes", "edit", "files", "chat", "browser", "zork", "tracker"
+    "notes", "edit", "files", "chat", "browser", "zork", "tracker", "eth", "hda"
   ];
   const builtApps = [];
   for (const appName of loadableAppNames) {
@@ -308,10 +323,27 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
     if (pcMode === "z4" && appName === "zork") appSrc = appSrc.replace("const PC_Z_RESTORE_NO_STACK = 0;", "const PC_Z_RESTORE_NO_STACK = 1;");
     if (pcMode === "z5" && appName === "zork") appSrc = appSrc.replace("const PC_Z_UNDO_NO_STACK    = 0;", "const PC_Z_UNDO_NO_STACK    = 1;");
     if (pcMode === "z6" && appName === "zork") appSrc = appSrc.replace("const PC_Z_UPPER_NO_RESERVE = 0;", "const PC_Z_UPPER_NO_RESERVE = 1;");
+    if (pcMode === "r8139_rx" && appName === "eth") appSrc = appSrc.replace("const PC_RTL8139_BAD_RXPTR = 0;", "const PC_RTL8139_BAD_RXPTR = 1;");
+    if (pcMode === "r8169_own" && appName === "eth") appSrc = appSrc.replace("const PC_RTL8169_NO_OWN    = 0;", "const PC_RTL8169_NO_OWN    = 1;");
+    if (pcMode === "arp_mac" && appName === "eth") appSrc = appSrc.replace("const PC_ARP_WRONG_MAC     = 0;", "const PC_ARP_WRONG_MAC     = 1;");
+    if (pcMode === "icmp_len" && appName === "eth") appSrc = appSrc.replace("const PC_ICMP_BAD_LEN      = 0;", "const PC_ICMP_BAD_LEN      = 1;");
+    if (pcMode === "no_8139" && appName === "eth") appSrc = appSrc.replace("const ETH_ENABLE_RTL8139   = 1;", "const ETH_ENABLE_RTL8139   = 0;");
+    if (pcMode === "no_8169" && appName === "eth") appSrc = appSrc.replace("const ETH_ENABLE_RTL8169   = 1;", "const ETH_ENABLE_RTL8169   = 0;");
+    if (pcMode === "no_hda" && appName === "hda") appSrc = appSrc.replace("const HDA_ENABLE         = 1;", "const HDA_ENABLE         = 0;");
+    if (pcMode === "hda_no_ioc" && appName === "hda") appSrc = appSrc.replace("const PC_HDA_NO_IOC      = 0;", "const PC_HDA_NO_IOC      = 1;");
+    if (pcMode === "hda_bad_ch" && appName === "hda") appSrc = appSrc.replace("const PC_HDA_BAD_CH      = 0;", "const PC_HDA_BAD_CH      = 1;");
+    if (pcMode === "hda_corbwp" && appName === "hda") appSrc = appSrc.replace("const PC_HDA_CORBWP_OFF1 = 0;", "const PC_HDA_CORBWP_OFF1 = 1;");
+    if (pcMode === "hda_no_rintfl" && appName === "hda") appSrc = appSrc.replace("const PC_HDA_NO_RINTFL   = 0;", "const PC_HDA_NO_RINTFL   = 1;");
     spfs.writeFile("/src/app_" + appName + ".sp", appSrc, (appSrc.length + 511) & ~511);
     const modRes = compileAppModule(appSrc, (p) => spfs.readFile(p));
     spfs.writeFile("/apps/" + appName + ".spir", modRes.image, (modRes.image.length + 511) & ~511);
     builtApps.push({ name: appName, path: "/apps/" + appName + ".spir", bytes: modRes.totalBytes, codeBytes: modRes.codeBytes, stringBytes: modRes.stringBytes, relocCount: modRes.relocCount });
+  }
+  if (Array.isArray(opts.extraApps)) {
+    for (const ea of opts.extraApps) {
+      const modRes = compileAppModule(ea.src, (p) => spfs.readFile(p));
+      spfs.writeFile("/apps/" + ea.name + ".spir", modRes.image, (modRes.image.length + 511) & ~511);
+    }
   }
 
   // Ship Zork I story file (MIT) and its MIT license notice on SpiralFS
@@ -397,6 +429,8 @@ if (require.main === module) {
   const res = buildSpiralOSImage(rootDir);
   const outPath = path.join(rootDir, "spiralos.img");
   fs.writeFileSync(outPath, res.img);
+  const scummMod = buildScummApp(rootDir);
+  fs.writeFileSync(path.join(rootDir, "scumm.spi"), scummMod.image);
   const tritonImgPath = path.join(rootDir, "triton/spiralos-1.4.img");
   if (fs.existsSync(path.dirname(tritonImgPath))) {
     fs.writeFileSync(tritonImgPath, res.img);
@@ -420,4 +454,16 @@ if (require.main === module) {
   }
 }
 
-module.exports = { buildSpiralOSImage, readCanonicalVersion, MIN_REQUIRED_FREE_BYTES, LAUNCHER_LAYOUT, verifyVmMemoryMap };
+function buildScummApp(rootDir = path.resolve(__dirname, ".."), opts = {}) {
+  const pc = opts.positiveControl || null;
+  let appSrc = fs.readFileSync(path.join(rootDir, "os/apps/app_scumm.sp"), "utf8");
+  const abiSrc = fs.readFileSync(path.join(rootDir, "os/apps/app_abi.sp"), "utf8");
+  if (pc === "scumm_xor")   appSrc = appSrc.replace("const PC_SCUMM_BAD_XOR  = 0;", "const PC_SCUMM_BAD_XOR  = 1;");
+  if (pc === "scumm_break") appSrc = appSrc.replace("const PC_SCUMM_NO_BREAK = 0;", "const PC_SCUMM_NO_BREAK = 1;");
+  if (pc === "opl2_nofm")   appSrc = appSrc.replace("const PC_OPL2_NO_FM     = 0;", "const PC_OPL2_NO_FM     = 1;");
+  if (pc === "scumm_save")  appSrc = appSrc.replace("const PC_SCUMM_BAD_SAVE = 0;", "const PC_SCUMM_BAD_SAVE = 1;");
+  return compileAppModule(appSrc, (p) => p === "/src/app_abi.sp" ? abiSrc : "");
+}
+
+module.exports = { buildSpiralOSImage,
+  buildScummApp, readCanonicalVersion, MIN_REQUIRED_FREE_BYTES, LAUNCHER_LAYOUT, verifyVmMemoryMap };

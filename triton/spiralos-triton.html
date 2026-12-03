@@ -780,7 +780,10 @@ class TritonJS {
     this.defaultProtEn = options.protectionEnabled !== undefined ? (options.protectionEnabled ? 1 : 0) : 1;
     this.narrowWasmState = options.narrowWasmState !== undefined ? Boolean(options.narrowWasmState) : DEFAULT_NARROW_WASM_STATE;
     this.fastForward = Boolean(options.fastForward);
-    this.nodeId = options.nodeId || 3; // StudioNet station ID 0x0003 for Triton 3.0
+    this.nodeId = options.nodeId || 3;
+    this.hostClipboard = '';
+    this.getHostClipboard = () => this.hostClipboard;
+    this.setHostClipboard = (t) => { this.hostClipboard = String(t || ''); }; // StudioNet station ID 0x0003 for Triton 3.0
     this.mem = new Int16Array(this.ramSize);
     this.reg = new Int16Array(27); // 9 registers * 3 trytes (w0, w1, w2)
     this.disk = new Int16Array(this.diskSize);
@@ -846,6 +849,12 @@ class TritonJS {
     this.diskUnit = 0;
     this.disk2Image = null;
     this.audioDmaAddr = 0;
+    this.clipAddr = 0;
+    this.clipLen = 0;
+    this.clipRes = 0;
+    this.hostClipboard = '';
+    this.getHostClipboard = () => this.hostClipboard;
+    this.setHostClipboard = (t) => { this.hostClipboard = String(t || ''); };
     this.audioCount = 0;
     this.pcmCapture = [];
     this.pcmTotalFrames = 0;
@@ -1362,6 +1371,8 @@ class TritonJS {
     } else if (port === 29) {
       const secs = this.disk2Image ? Math.floor(this.disk2Image.length / 512) : 0;
       [w0, w1, w2] = numberToWord(secs);
+    } else if (port === 35) {
+      this.setReg(rd, this.clipRes);
     } else if (port === 32) {
       w0 = 7; // PCM stereo 16-bit capable
     }
@@ -1507,6 +1518,29 @@ class TritonJS {
       }
     } else if (port === 28) {
       this.diskUnit = w0 === 1 ? 1 : 0;
+    } else if (port === 33) {
+      this.clipAddr = fullVal;
+    } else if (port === 34) {
+      this.clipLen = fullVal;
+    } else if (port === 35) {
+      if (w0 === 0) { this.clipRes = 1; }
+      else if (w0 === 1) {
+        const n = Math.max(0, Math.min(this.clipLen, 24000));
+        let out = '';
+        for (let i = 0; i < n; i++) {
+          const a = this.clipAddr + i;
+          if (a >= 0 && a < this.ramSize) out += String.fromCharCode(this.mem[a] & 0xFF);
+        }
+        this.hostClipboard = out;
+        this.clipRes = n;
+      } else if (w0 === 2) {
+        const n = Math.max(0, Math.min(this.clipLen, this.hostClipboard.length));
+        for (let i = 0; i < n; i++) {
+          const a = this.clipAddr + i;
+          if (a >= 0 && a < this.ramSize) this.mem[a] = this.hostClipboard.charCodeAt(i) & 0xFF;
+        }
+        this.clipRes = n;
+      } else { this.clipRes = -1; }
     } else if (port === 30) {
       this.audioDmaAddr = fullVal;
     } else if (port === 31) {
@@ -2971,6 +3005,12 @@ const TRITON_WAT = `
         (local.set $w1 (call $get_w1 (local.get $rd)))
         (local.set $w2 (call $get_w2 (local.get $rd)))))
     (if (i32.eq (local.get $port) (i32.const 32)) (then (local.set $w0 (i32.const 7))))
+    (if (i32.eq (local.get $port) (i32.const 35))
+      (then
+        (call $set_word_num (local.get $rd) (i64.extend_i32_s (i32.load (i32.const 83340))))
+        (local.set $w0 (call $get_w0 (local.get $rd)))
+        (local.set $w1 (call $get_w1 (local.get $rd)))
+        (local.set $w2 (call $get_w2 (local.get $rd)))))
     (call $set_word (local.get $rd) (local.get $w0) (local.get $w1) (local.get $w2))
     (call $set_flags (call $word_sign (local.get $w0) (local.get $w1) (local.get $w2)) (i32.const 0) (i32.const 0))
     (call $log_io (i32.const 0) (local.get $port) (local.get $w0) (local.get $w1) (local.get $w2))
@@ -3135,12 +3175,19 @@ const TRITON_WAT = `
             (i32.store (i32.const 82384) (i32.add (local.get $addr) (i32.const 1)))
           ))))
     (if (i32.eq (local.get $port) (i32.const 28)) (then (i32.store (i32.const 82420) (local.get $w0))))
-    (if (i32.eq (local.get $port) (i32.const 30)) (then (i32.store (i32.const 82432) (i32.wrap_i64 (local.get $full)))))
-    (if (i32.eq (local.get $port) (i32.const 31)) (then (i32.store (i32.const 82436) (i32.wrap_i64 (local.get $full)))))
+    (if (i32.eq (local.get $port) (i32.const 30)) (then (i32.store (i32.const 83344) (i32.wrap_i64 (local.get $full)))))
+    (if (i32.eq (local.get $port) (i32.const 31)) (then (i32.store (i32.const 83348) (i32.wrap_i64 (local.get $full)))))
     (if (i32.eq (local.get $port) (i32.const 32))
       (then
         (if (i32.eq (local.get $w0) (i32.const 1))
-          (then (i32.store (i32.const 82440) (i32.const 1))))))
+          (then (i32.store (i32.const 83352) (i32.const 1))))))
+    (if (i32.eq (local.get $port) (i32.const 33)) (then (i32.store (i32.const 83328) (i32.wrap_i64 (local.get $full)))))
+    (if (i32.eq (local.get $port) (i32.const 34)) (then (i32.store (i32.const 83332) (i32.wrap_i64 (local.get $full)))))
+    (if (i32.eq (local.get $port) (i32.const 35))
+      (then
+        (if (i32.eq (local.get $w0) (i32.const 0))
+          (then (i32.store (i32.const 83340) (i32.const 1)))
+          (else (i32.store (i32.const 83336) (local.get $w0))))))
     (call $log_console (local.get $port) (local.get $w0) (local.get $w1) (local.get $w2))
     (call $log_io (i32.const 1) (local.get $port) (local.get $w0) (local.get $w1) (local.get $w2))
   )
@@ -3951,7 +3998,8 @@ const TRITON_WAT = `
         (br_if $brk (i32.ge_s (local.get $n) (local.get $max_steps)))
         (br_if $brk (i32.load (i32.const 82196)))
         ;; Pause batch if StudioNet TX, RX pop, or Console Flush Buffer needs host sync
-        (br_if $brk (i32.or (i32.or (i32.or (i32.load (i32.const 82400)) (i32.load (i32.const 82404))) (i32.or (i32.load (i32.const 82428)) (i32.load (i32.const 82440)))) (i32.ge_s (i32.load (i32.const 82412)) (i32.const 8192))))
+        (br_if $brk (i32.or (i32.or (i32.or (i32.load (i32.const 82400)) (i32.load (i32.const 82404))) (i32.or (i32.load (i32.const 82428)) (i32.load (i32.const 83352)))) (i32.ge_s (i32.load (i32.const 82412)) (i32.const 8192))))
+        (br_if $brk (i32.load (i32.const 83336)))
         (drop (call $step))
         (local.set $n (i32.add (local.get $n) (i32.const 1)))
         (br $lp)
@@ -3976,6 +4024,9 @@ class TritonWASM {
     this.defaultNarrowWasm = options.narrowWasmState !== undefined ? (options.narrowWasmState ? 1 : 0) : (DEFAULT_NARROW_WASM_STATE ? 1 : 0);
     this.fastForward = Boolean(options.fastForward);
     this.nodeId = options.nodeId || 3;
+    this.hostClipboard = '';
+    this.getHostClipboard = () => this.hostClipboard;
+    this.setHostClipboard = (t) => { this.hostClipboard = String(t || ''); };
 
     const totalBytesNeeded = 6291456 + this.ramSize * 2 + 65536;
     const pagesNeeded = Math.max(244, Math.ceil(totalBytesNeeded / 65536));
@@ -4087,9 +4138,10 @@ class TritonWASM {
     this.i32[20605] = 0; // DiskUnit (82420)
     this.i32[20606] = this.disk2Image ? Math.floor(this.disk2Image.length / 512) : 0; // Disk2Sectors (82424)
     this.i32[20607] = 0; // Disk2Trig (82428)
-    this.i32[20608] = 0; // AudioDmaAddr (82432)
-    this.i32[20609] = 0; // AudioCount (82436)
-    this.i32[20610] = 0; // AudioTrig (82440)
+    this.i32[20836] = 0; // AudioDmaAddr (82432)
+    this.i32[20837] = 0; // AudioCount (82436)
+    this.i32[20838] = 0; // AudioTrig (82440)
+    this.i32[20832] = 0; this.i32[20833] = 0; this.i32[20834] = 0; this.i32[20835] = 0;
     this.netRxQueue = [];
     this.consoleAcc = '';
 
@@ -4412,10 +4464,35 @@ class TritonWASM {
         }
       }
     }
-    if (this.i32[20610] > 0) {
-      this.i32[20610] = 0;
-      const dma = this.i32[20608];
-      const nFrames = this.i32[20609];
+    if (this.i32[20834] !== 0) {
+      const cmd = this.i32[20834];
+      this.i32[20834] = 0;
+      const addr = this.i32[20832];
+      const len = this.i32[20833];
+      if (cmd === 1) {
+        const n = Math.max(0, Math.min(len, 24000));
+        let out = '';
+        for (let i = 0; i < n; i++) {
+          const a = addr + i;
+          if (a >= 0 && a < this.ramSize) out += String.fromCharCode(this.mem[a] & 0xFF);
+        }
+        this.hostClipboard = out;
+        this.i32[20835] = n;
+      } else if (cmd === 2) {
+        const n = Math.max(0, Math.min(len, this.hostClipboard.length));
+        for (let i = 0; i < n; i++) {
+          const a = addr + i;
+          if (a >= 0 && a < this.ramSize) this.mem[a] = this.hostClipboard.charCodeAt(i) & 0xFF;
+        }
+        this.i32[20835] = n;
+      } else {
+        this.i32[20835] = -1;
+      }
+    }
+    if (this.i32[20838] > 0) {
+      this.i32[20838] = 0;
+      const dma = this.i32[20836];
+      const nFrames = this.i32[20837];
       if (nFrames > 0 && dma >= 0 && dma + nFrames * 4 <= this.ramSize) {
         const out = new Int16Array(nFrames * 2);
         for (let i = 0; i < nFrames * 2; i++) {

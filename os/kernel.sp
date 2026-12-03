@@ -31,6 +31,13 @@ const SYS_DISK2_READ    = 24;
 const SYS_DISK2_WRITE   = 25;
 const SYS_AUDIO_INFO    = 26;
 const SYS_AUDIO_WRITE   = 27;
+const SYS_PCI_FIND_ID   = 28;
+const SYS_PCI_FIND_CLASS= 29;
+const SYS_PCI_CFG_READ  = 30;
+const SYS_PCI_CFG_WRITE = 31;
+const SYS_PCI_BAR_INFO  = 32;
+const SYS_HW_IO         = 33;
+const SYS_CLIP_IO       = 34;
 
 const FONT_SANS_8X8     = 0;
 const FONT_SERIF_8X16   = 1;
@@ -181,6 +188,9 @@ int hal_audio_info(int cmd) {
 int hal_audio_write(int src_ptr, int num_frames) {
   return sys(27, src_ptr, num_frames);
 }
+int hal_pci_find_class(int cls, int sub, int idx) { return sys(29, cls, sub, idx); }
+int hal_pci_cfg_read(int hdl, int off) { return sys(30, hdl, off); }
+int hal_clip_io(int cmd, int ptr, int len) { return sys(34, cmd, ptr, len); }
 
 void set_pal_rgb(int idx, int r, int g, int b) {
   int off = VMRAM_PALETTE + idx * 3;
@@ -314,7 +324,7 @@ int ipc_send(int dst_task, int msg_type, int a0, int a1) {
 
 // Single canonical version string used across boot banner, shell, About, Build Station, and /docs/README.txt
 int os_version_str() {
-  return "SpiralOS 1.7 \"Bring Your Own\"";
+  return "SpiralOS 1.8 \"Full Send\"";
 }
 
 int os_machine_name() {
