@@ -101,14 +101,34 @@ These are in `audit/realhw/QUEUE-1.10.1.md`. All are measured on 1.9.2, and most
     usage error for `ping http://…`.
 12. **`ping` prints `ms=0` on the LAN.** Print `<1`, or use a finer timer.
 
-**Sound** (for your information; no fix asked without measured data): on 1.9.2, `beep` at `vol 100` crackles on the
-speaker (its first sound ever) and the headphones also crackle. Earlier the beep was clean on the headphones, on
-1.9.1. Audio and network code are identical between the two, so it's a runtime condition. Most likely the busy
-network or open browser starves the audio buffer refill. Kham will run 1.10's `hdainfo` and the generic routing
-on the laptop. Do one thing now: make the audio buffer refill independent of other load, or report underruns (a
-counter in `audio` and `hdainfo`), so the next photo tells us which it is.
+## 5. Sound on the Toshiba with 1.10 (`audit/realhw/2026-12-04_toshiba-1.10/`)
+**Good news first:** generic routing works on real hardware. With no headphones the **internal speaker plays** (the
+first time it ever has), and plugging headphones in moves the sound to them. Pin default configs, pin control and
+EAPD all read back as you'd expect (speaker 0x14, HP 0x15, both CTL=C0, EAPD on).
 
-## 5. Keep
+Three problems:
+1. **`hdainfo` reads the stream registers with the wrong operation.** `hda_print_info()` uses `sys(33, 5, …)`, which
+   is **`outl`**, a port *write*, for SD0CTL and SD0LPIB. The kernel refused it, so the Toshiba printed
+   `FFFFFFFF` for both. It must be `sys(33, 8, …)` (`mmio_r32`). Also print SDnSTS (FIFOE, DESE, BCIS), and read LPIB
+   several times during a beep, to show whether it moves. Test 9 must compare these against the model's real
+   register values, so it would have caught this.
+2. **`beep` is a burst of noise ("like an 8-bit snare"), not a tone, on both outputs.** On 1.9.1 the beep was clean
+   on the headphones. The stream and DMA programming code hasn't changed, so measure before changing anything:
+   - an `audio selftest` that:
+     - writes a known waveform into the PCM buffer;
+     - reads it back through the address the DMA engine uses (`vm_to_phys`), page by page, checking the
+       32 KB buffer is physically contiguous;
+     - starts the stream and samples LPIB and SDnSTS over time;
+     - prints `pcm_vm`, `pcm_phys`, `bdl_phys` and the BDL entries as the controller sees them;
+   - an underrun counter in `audio` and `hdainfo`;
+   - **positive control:** a build whose BDL points 4 KB off from the buffer must fail the readback check.
+   Don't guess at a fix in this round. Kham will run the selftest and photograph it, and the fix comes from that.
+3. **`hdadump -` hangs the system.** The pager waits in `while (1) { hal_yield(); sys(3) … }` for a key that never
+   reaches it while the shell has focus. Route the "next page" key through the shell (or the textview's own paging),
+   with Esc to stop. Test 8 must page through the whole dump by pressing keys in the emulator, then compare the
+   screen text with `hda.txt` byte for byte.
+
+## 6. Keep
 Every existing suite, self-host, the real-browser load of every page, and `tests/qemu.js` (QEMU is available in the
 studio, so the studio will run it).
 
