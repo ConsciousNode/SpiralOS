@@ -1,0 +1,43 @@
+# Toshiba, SpiralOS 1.10 "Capsule Corp", Dec 4 2026 (04:15), Kham's photos and report
+
+## hdainfo (01, 02)
+```
+HDA VID=10EC0268 SD0CTL=FFFFFFFF SD0LPIB=FFFFFFFF
+GPIO CNT=40000004 DATA=0 MASK=0 DIR=0
+NODE 2  OL=20 OR=20 IL=0 IR=0
+NODE 15 OL=0  OR=0  IL=0 IR=0
+NODE 20 OL=0  OR=0  IL=0 IR=0
+PIN 20 CTL=C0 EAPD=2 JS=0 DEF=99130110 DEV=1   (fixed/internal, Speaker)
+PIN 21 CTL=C0 EAPD=2 JS=0 DEF=0221101F DEV=2   (jack, front, HP Out, 1/8", black)
+PIN 24 CTL=21 EAPD=0 JS=0 DEF=02A11830 DEV=10  (jack, front, Mic In, pink)
+```
+- **SD0CTL/SD0LPIB = FFFFFFFF is an hdainfo bug, not a hardware reading.** `hda_print_info()` reads them with
+  `sys(33, 5, …)`, which is **`outl`** (an I/O-port *write*), not `sys(33, 8, …)` (`mmio_r32`). The kernel refused it
+  because the address isn't a claimed I/O BAR, and it returned -1. So we still can't see whether DMA advances.
+- Default configs decode cleanly: internal speaker on 0x14, front HP jack on 0x15, front mic on 0x18. Both outputs
+  have pin ctl 0xC0 (out + HP amp) and EAPD on, so the generic routing drives both as specified.
+- The AFG has 4 GPIOs, all data/mask/dir 0. Recorded, but no GPIO fix this round (spec rule: only from measured
+  need).
+- JS=0 on both: the headphones were presumably out when this was taken.
+
+## Sound
+- Kham: **"sound splits properly"**: speaker with no headphones, headphones when plugged in. **Generic routing and
+  jack sense work on real hardware.** That's the first time the internal speaker has really played.
+- **The beep is a noise burst ("like an 8-bit snare"), not a tone**, on both outputs. 1.9.1: a clean beep on the
+  headphones (Dec 3 19:06). 1.9.2: a crackle at vol 100 after heavy network use. 1.10: noise. The DMA/stream
+  programming code is the same; what changed is where buffers land, what else runs, and (in 1.10) the build-on-demand
+  heap layout. Candidates:
+  1. DMA reads memory other than what the mixer writes (`vm_to_phys` of the PCM buffer, or the buffer spanning
+     non-contiguous physical memory);
+  2. buffer underruns (the refill starved);
+  3. a format mismatch.
+
+  Needs measurement: LPIB progression, SDnSTS (FIFOE/DESE), and a readback of the PCM through its physical
+  address.
+- Decisive test for Kham, cheap: boot **1.9.1** again, beep at once (no network, no browser). Clean → it's
+  1.9.2+/1.10 state or layout. Noise → something about the laptop's state.
+
+## hdadump -
+- **Locks up** the system (Kham, 04:15). The pager waits with `while(1){hal_yield(); sys(3)…}` for a key the shell or
+  window manager never hands it, so it never leaves. 1.10's Test 8b pressed space five times and asserted nothing,
+  so it couldn't have caught this (as flagged in AUDIT-1.10.md).
