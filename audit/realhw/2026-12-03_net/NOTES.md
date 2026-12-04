@@ -35,3 +35,16 @@ Queued for audit (not blocking):
 - Network app labels the NIC "RTL8101E"; `ifconfig` labels it "RTL8169" (same family/driver).
 - Network app has no netmask field (assumes /24); the GW box invites typing the mask.
 - `ms=0` on LAN: timer resolution coarser than ~1 ms round trip; fine, but consider µs or "<1".
+
+## 2026-12-04 00:20 — on the internet
+
+After the potato's ICS got kicked (Wi-Fi sharing re-ticked), same static config: (10)
+- `ping 1.1.1.1` → reply seq=1..3, ms=80/70/60. **Routed through the potato's NAT to the internet.**
+- `nslookup google.com` → `DNS A: 173.194.219.101` (a Google address range).
+- `nslookup consciousnodesoftworks.neocities.org` → `DNS A: 23.143.32.81`.
+- DNS via 192.168.137.1 (ICS DNS proxy) works, so UDP send/receive works too.
+
+Queued:
+- `ping google.com` → "NO REPLY" (different wording from IP-ping's "timeout"). Looks like ping
+  doesn't resolve hostnames, or its resolve path differs from nslookup's. Check in 1.10.
+- `ping http://www.google.com` → "NO REPLY": should reject a URL with a usage error.
