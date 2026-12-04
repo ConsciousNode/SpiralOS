@@ -48,3 +48,11 @@ Queued:
 - `ping google.com` → "NO REPLY" (different wording from IP-ping's "timeout"). Looks like ping
   doesn't resolve hostnames, or its resolve path differs from nslookup's. Check in 1.10.
 - `ping http://www.google.com` → "NO REPLY": should reject a URL with a usage error.
+
+## 2026-12-04 00:23 — TCP + HTTP over the internet (11)
+- `fetch http://example.com` → `HTTP 200 bytes=577`. TCP handshake, request, response, close all
+  work on real hardware through NAT.
+- `fetch http://wikipedia.org` → "HTTPS needs TLS (next round)": the site redirects to https and
+  SpiralOS says so honestly instead of failing silently.
+
+Ladder complete: link → ARP → ICMP (LAN) → ICMP (internet) → DNS/UDP → TCP/HTTP.
