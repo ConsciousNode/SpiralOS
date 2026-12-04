@@ -41,3 +41,15 @@ PIN 24 CTL=21 EAPD=0 JS=0 DEF=02A11830 DEV=10  (jack, front, Mic In, pink)
 - **Locks up** the system (Kham, 04:15). The pager waits with `while(1){hal_yield(); sys(3)…}` for a key the shell or
   window manager never hands it, so it never leaves. 1.10's Test 8b pressed space five times and asserted nothing,
   so it couldn't have caught this (as flagged in AUDIT-1.10.md).
+
+## Cross-check (Kham, 04:27)
+- **1.9.1 now: noise too.** At 19:06 yesterday the same image gave a clean beep on the headphones.
+- Then 1.9.2: no noise. Then 1.10 again: no noise at all, headphones or speaker. (Asked Kham whether that means
+  silence or a clean tone.)
+- The same image (1.9.1) gives a different result on the same laptop at a different time, so **the change is in the
+  laptop's state, not SpiralOS's code.** Kham suspects the Toshiba. Likely: codec/amp state surviving many warm
+  reboots tonight (HDA codecs sit on standby power; SpiralOS does a controller CRST and powers the AFG to D0, but
+  never sends a function-group reset `0x7FF`), or a marginal speaker/jack connection.
+- Next measurement: a full cold start (shut down, unplug the charger, battery out ~30 s), then 1.10 `beep` with
+  headphones out and in. The 1.10.1 selftest and the fixed `hdainfo` (LPIB/SDnSTS) still stand. They're what will
+  show it next time instead of ears.
