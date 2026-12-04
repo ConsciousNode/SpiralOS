@@ -53,3 +53,6 @@ PIN 24 CTL=21 EAPD=0 JS=0 DEF=02A11830 DEV=10  (jack, front, Mic In, pink)
 - Next measurement: a full cold start (shut down, unplug the charger, battery out ~30 s), then 1.10 `beep` with
   headphones out and in. The 1.10.1 selftest and the fixed `hdainfo` (LPIB/SDnSTS) still stand. They're what will
   show it next time instead of ears.
+- Kham (04:29): "no noise" on the last two boots means **silent** on both outputs, not a clean tone.
+- Kham had already sent the 1.10.1 message to Neon before the sound findings were added, so they go as
+  `ROUND-1.10.1-ADDENDUM.md`.
