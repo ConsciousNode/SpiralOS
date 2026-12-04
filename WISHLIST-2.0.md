@@ -24,3 +24,19 @@ app 9 of the Triton desktop 1.1, with a 10×30 grid, formulas, `SUM`/`MIN`/`MAX`
 - Files open from `/store` and `/shelf`. Plain CSV in and out would let other computers read them too.
 - Consider lifting TritOS Sheet's formula evaluator (labelled, per the inline rule) rather than writing a second one.
   Its 100-sheet test can come along as a differential check.
+
+## 4. A MUD client
+Added 2026-12-03 by Kham. MUDs (multi-user dungeons) are text worlds that run on someone else's server. They're
+still active in 2026: BatMUD and MUME are even on Steam. To play, SpiralOS only needs a client, not an engine.
+- **Already there:** TCP and DNS (1.9), and the scrolling text view with scrollback and copy (1.8).
+- **To add:**
+  - telnet option negotiation (the IAC bytes; politely refusing what we don't support is fine);
+  - ANSI colour and the common text attributes;
+  - a host/port prompt and a saved list of worlds;
+  - line input with history;
+  - optional logging to `/store`.
+- **Nice later:** the common MUD protocols (GMCP/MSDP status data, MCCP compression), triggers and aliases.
+- No TLS needed for most MUDs: they speak plain telnet. A world that requires TLS waits for the TLS round.
+- On real hardware it needs a wired connection until Wi-Fi exists. Test transmit on the Toshiba first.
+- Tests: a local test server (in the router, like 1.9's HTTP) that plays scripted sessions with negotiation and
+  colour edge cases, plus an independent telnet/ANSI parser in `tests/` to compare against.
