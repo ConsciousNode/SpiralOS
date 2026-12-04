@@ -123,6 +123,11 @@ Three problems:
    - an underrun counter in `audio` and `hdainfo`;
    - **positive control:** a build whose BDL points 4 KB off from the buffer must fail the readback check.
    Don't guess at a fix in this round. Kham will run the selftest and photograph it, and the fix comes from that.
+   Update (04:27): the same 1.9.1 image that beeped cleanly yesterday now gives noise too, and later boots gave no
+   noise. So the fault follows the laptop's state, not SpiralOS's code. The selftest matters even more: it's how
+   the next run will show what the hardware is doing. One low-risk, spec-backed addition: send the AFG a function
+   group reset (verb `0x7FF`) during init, after CRST and before enumeration, so SpiralOS doesn't inherit codec
+   state from a previous boot. Report whether the codec acknowledges it.
 3. **`hdadump -` hangs the system.** The pager waits in `while (1) { hal_yield(); sys(3) … }` for a key that never
    reaches it while the shell has focus. Route the "next page" key through the shell (or the textview's own paging),
    with Esc to stop. Test 8 must page through the whole dump by pressing keys in the emulator, then compare the
