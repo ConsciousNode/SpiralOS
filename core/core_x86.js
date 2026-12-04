@@ -312,6 +312,9 @@ function buildBootSector(customBanner = "SpiralOS 1.6") {
   // partition status bytes aren't 0x00/0x80, so the table is now all zeros (a classic
   // "superfloppy" with a FAT12 BPB) and the GDT lives in Stage 2 at 0x7F00.
   // Boot sector signature 0xAA55
+  // SpiralOS 1.10 "Capsule Corp": Classic MBR Partition Table (Partition 1 = 1.44 MB active boot image, LBA 0..2879)
+  if (p > 446) throw new Error(`Boot sector code (${p} B) overflows MBR partition table at 446`);
+  b.set([0x80, 0x00, 0x01, 0x00, 0x01, 0x01, 0x12, 0x4F, 0x00, 0x00, 0x00, 0x00, 0x40, 0x0B, 0x00, 0x00], 446);
   b[510] = 0x55;
   b[511] = 0xAA;
   return b;
@@ -2820,10 +2823,12 @@ function buildProtectedModeCore(opts = {}) {
   x.movRegMem32(R.EAX, R.ECX, 0x57D4);
   x.ret();
 
-  // SYS 23: DISK2_INFO(cmd)
+  // SYS 23: DISK2_INFO(cmd) — bit 30 (0x40000000) targets boot drive 0x80 (/store)
   x.label("sys_23");
+  x.movRegSib32(R.EAX, R.EBP, R.EDI, 0, 0);
   x.xorRegReg32(R.ECX, R.ECX);
   x.movMemImm32(R.ECX, 0x57E0, 0);
+  x.movMemReg32(R.ECX, 0x57DC, R.EAX);
   x.callLabel("sub_call_rm_disk2");
   x.jmpLabel("sys_push_eax");
 
@@ -4208,22 +4213,40 @@ function buildProtectedModeCore(opts = {}) {
     rb[jcApmRet] = (rb.length - (jcApmRet + 1)) & 0xFF;
     rput(0xC3);
     rb[jneNotApm] = (rb.length - (jneNotApm + 1)) & 0xFF;
-    rput(0xB2, 0x81);
-    rput(0xB4, 0x41);
-    rput(0xBB); rput16(0x55AA);
-    rput(0xCD, 0x13);
-    const jncUseDl = rb.length + 1;
-    rput(0x73, 0);
-    rput(0x80, 0x3E); rput16(0x7DFC); rput(0x80);
-    const jneFail0 = rb.length + 1;
-    rput(0x75, 0);
-    rput(0xB2, 0x80);
+    // Bit 30 of [0x57DC] (byte [0x57DF] & 0x40) => target saved boot drive [0x7DFC] (/store)
+    rput(0xF6, 0x06); rput16(0x57DF); rput(0x40);
+    const jzShelf = rb.length + 1;
+    rput(0x74, 0);
+    rput(0x80, 0x26); rput16(0x57DF); rput(0xBF);
+    // Load saved boot drive DL = [0x7DFC] (unless positive control store_any_0x80 hard-codes 0x80)
+    if (opts && opts.pcStoreAny0x80) {
+      rput(0xB2, 0x80);
+    } else {
+      rput(0x8A, 0x16); rput16(0x7DFC); // mov dl, [0x7DFC]
+    }
+    // If cmd==0 (info) and low byte [0x57DC]==1, return boot drive number DL directly
+    rput(0x80, 0x3E); rput16(0x57E0); rput(0x00);
+    const jneNotDrvQ = rb.length + 1; rput(0x75, 0);
+    rput(0x80, 0x3E); rput16(0x57DC); rput(0x01);
+    const jneNotDrvQ2 = rb.length + 1; rput(0x75, 0);
+    rput(0x66, 0x0F, 0xB6, 0xC2); // movzx eax, dl
+    rput(0x66, 0xA3); rput16(0x57D4);
+    rput(0xC3);
+    rb[jneNotDrvQ] = (rb.length - (jneNotDrvQ + 1)) & 0xFF;
+    rb[jneNotDrvQ2] = (rb.length - (jneNotDrvQ2 + 1)) & 0xFF;
+    // Refuse /store if booted from floppy (DL < 0x80)
+    rput(0x80, 0xFA, 0x80); // cmp dl, 0x80
+    const jbFailFloppy = rb.length + 1; rput(0x72, 0);
+    const jmpCheckExt = rb.length + 1; rput(0xEB, 0);
+    rb[jzShelf] = (rb.length - (jzShelf + 1)) & 0xFF;
+    rput(0xB2, 0x81); // /shelf is strictly drive 0x81
+    rb[jmpCheckExt] = (rb.length - (jmpCheckExt + 1)) & 0xFF;
     rput(0xB4, 0x41);
     rput(0xBB); rput16(0x55AA);
     rput(0xCD, 0x13);
     const jcFail1 = rb.length + 1;
     rput(0x72, 0);
-    rb[jncUseDl] = (rb.length - (jncUseDl + 1)) & 0xFF;
+    const jneFail0 = jbFailFloppy;
     rput(0x8A, 0x06); rput16(0x57E0);
     rput(0x3C, 0x00);
     const jneNotInfo = rb.length + 1;

@@ -404,30 +404,6 @@ void edit_save_current() {
   g_edit_dirty = 0;
 }
 
-void edit_set_wm_title_color(int new_col) {
-  int p = 0;
-  while (p + 30 < g_edit_len) {
-    if (match_prefix(EDIT_BUF + p, "const WM_TITLE_COLOR_OVERRIDE = ")) {
-      int val_pos = p + 32;
-      int end_pos = val_pos;
-      while (end_pos < g_edit_len && r8(EDIT_BUF + end_pos) != 59) {
-        end_pos = end_pos + 1;
-      }
-      int tail_len = g_edit_len - end_pos;
-      hal_memcpy(EDIT_SCRATCH, EDIT_BUF + end_pos, tail_len);
-      int nlen = hal_itoa(new_col, NUM_STR_BUF, 10);
-      hal_memcpy(EDIT_BUF + val_pos, NUM_STR_BUF, nlen);
-      hal_memcpy(EDIT_BUF + val_pos + nlen, EDIT_SCRATCH, tail_len);
-      g_edit_len = val_pos + nlen + tail_len;
-      w8(EDIT_BUF + g_edit_len, 0);
-      g_edit_dirty = 1;
-      return;
-    }
-    p = p + 1;
-  }
-}
-
-// from spiralos/os/apps1.sp:84-96 (modified for 1.2 F1: store full lines in SHELL_HIST_BUF)
 void shell_print(int msg_str) {
   int slot = g_shell_lines;
   if (slot >= 5) {
@@ -514,8 +490,17 @@ void notes_load_file(int path_str) {
 const APP_LAUNCH_PATH_BUF = 0x047B40;
 
 int is_shelf_path(int path_str) {
-  if (hal_strcmp(path_str, "/shelf")) return 1;
-  if (match_prefix(path_str, "/shelf/")) return 1;
+  if (hal_strcmp(path_str, "/shelf") || match_prefix(path_str, "/shelf/")) return 1;
+  if (hal_strcmp(path_str, "/store") || match_prefix(path_str, "/store/")) return 1;
+  return 0;
+}
+int sh_check_fat(int path_str) {
+  fat_select_path(path_str);
+  int rc = fat_ensure_mounted();
+  if (rc == 0) return 1;
+  if (g_fat_unit == 1) shell_print("No /store partition (run setupstore)");
+  else if (rc == -5) shell_print("No disk in /shelf (drive 0x81: not FAT)");
+  else shell_print("No disk in /shelf");
   return 0;
 }
 
@@ -564,7 +549,7 @@ void shell_open_file(int raw_arg) {
     return;
   }
   if (is_shelf_path(fpath)) {
-    if (hal_disk2_info(0) <= 0) { shell_print("No disk in /shelf"); return; }
+    if (sh_check_fat(fpath) == 0) return;
     int fsz = fat_stat(fpath);
     if (fsz < 0) { shell_print("File not found"); return; }
     int rsz = fsz;
@@ -604,8 +589,8 @@ void shell_open_file(int raw_arg) {
   }
   if (plen >= 4 && hal_strcmp(fpath + plen - 4, ".hts")) {
     web_navigate(0, fpath, 1);
-    wm_open(APP_BROWSER, 26, 22, 236, 132, "SpiralWeb");
-    shell_print("Opened in SpiralWeb");
+    wm_open(APP_BROWSER, 26, 22, 236, 132, "Vanta Lite");
+    shell_print("Opened in Vanta Lite");
     return;
   }
   if (plen >= 4 && hal_strcmp(fpath + plen - 4, ".thm")) {
@@ -651,13 +636,11 @@ void shell_split_two_args(int s, int a1, int a2) {
 }
 
 
-int sh_app_ip(int ob, int op, int ip) {
-  op = srrp_append_int(ob, op, (ip >>> 24) & 255); w8(ob + op, 46); op = op + 1;
-  op = srrp_append_int(ob, op, (ip >>> 16) & 255); w8(ob + op, 46); op = op + 1;
-  op = srrp_append_int(ob, op, (ip >>> 8) & 255);  w8(ob + op, 46); op = op + 1;
-  return srrp_append_int(ob, op, ip & 255);
-}
+int g_sh_c;
+int sh_eq(int x) { return hal_strcmp(g_sh_c, x); }
+int sh_pfx(int x) { return match_prefix(g_sh_c, x); }
 void shell_exec_cmd(int cmd_str) {
+  g_sh_c = cmd_str;
   while (r8(cmd_str) == 32) cmd_str = cmd_str + 1;
   if (r8(cmd_str) == 0) return;
 
@@ -676,7 +659,7 @@ void shell_exec_cmd(int cmd_str) {
   g_sh_cmd_nav = g_sh_cmd_cnt;
   g_shell_scroll = 0;
 
-  if (hal_strcmp(cmd_str, "help")) {
+  if (sh_eq("help")) {
     shell_print("cmds: ls cat rm cp mv touch cd open run edit");
     shell_print("      make cc rebuild asm ver date time uptime");
     shell_print("      history df ps mem net peers peer name");
@@ -685,14 +668,14 @@ void shell_exec_cmd(int cmd_str) {
     return;
   }
   int sb = sh_buf();
-  if (hal_strcmp(cmd_str, "ver")) {
+  if (sh_eq("ver")) {
     int vp = srrp_append_str(sb, 0, os_version_str());
     vp = srrp_append_str(sb, vp, " on ");
     srrp_append_str(sb, vp, os_machine_name());
     shell_print(sb);
     return;
   }
-  if (hal_strcmp(cmd_str, "peers") || hal_strcmp(cmd_str, "netstat")) {
+  if (sh_eq("peers") || sh_eq("netstat")) {
     int sp = srrp_append_str(sb, 0, "self:");
     sp = srrp_append_str(sb, sp, SNS_DISP_BUF);
     sp = srrp_kv(sb, sp, " ok:", g_net_rx_accepted);
@@ -714,7 +697,7 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (match_prefix(cmd_str, "peer ")) {
+  if (sh_pfx("peer ")) {
     int target = sns_resolve(cmd_str + 5);
     if (target != 0xFFFF) {
       g_sns_chosen_peer = target;
@@ -724,29 +707,20 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (hal_strcmp(cmd_str, "name") || match_prefix(cmd_str, "name ")) {
-    if (hal_strcmp(cmd_str, "name --default")) sns_set_name("", 1);
+  if (sh_eq("name") || sh_pfx("name ")) {
+    if (sh_eq("name --default")) sns_set_name("", 1);
     else if (r8(cmd_str + 4) == 32) sns_set_name(cmd_str + 5, 0);
     shell_print(SNS_DISP_BUF);
     return;
   }
-  if (hal_strcmp(cmd_str, "ping") || match_prefix(cmd_str, "ping ")) {
-    if (match_prefix(cmd_str, "ping ")) {
-      int tip = eth_parse_ip(cmd_str + 5);
-      if (tip != 0) {
-        if (eth_type() == 0) { shell_print("ping: no card"); return; }
-        for (int sq = 1; sq <= 3; sq++) {
-          int rtt = eth_ping(tip, sq); int ob = sh_buf(); int op = 0;
-          if (rtt >= 0) { op = srrp_kv(ob, op, "reply seq=", sq); op = srrp_kv(ob, op, " ms=", rtt); }
-          else if (rtt == -2) op = srrp_append_str(ob, op, "ping: ARP timeout");
-          else op = srrp_append_str(ob, op, "ping: timeout");
-          w8(ob + op, 0); shell_print(ob);
-        }
-        return;
-      }
-    }
+  if (sh_eq("httpd") || sh_pfx("httpd ")) {
+    int ha = ""; if (sh_pfx("httpd ")) ha = cmd_str + 6;
+    eth_call(17, ha, 0); return;
+  }
+  if (sh_eq("ping") || sh_pfx("ping ")) {
+    if (sh_pfx("ping ") && eth_call(16, cmd_str + 5, 0) != 0) return;
     int ptarget = sns_resolve("peer");
-    if (match_prefix(cmd_str, "ping ")) {
+    if (sh_pfx("ping ")) {
       ptarget = sns_resolve(cmd_str + 5);
     }
     net_send_ping(ptarget);
@@ -766,7 +740,7 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (match_prefix(cmd_str, "send ") || match_prefix(cmd_str, "get ")) {
+  if (sh_pfx("send ") || sh_pfx("get ")) {
     int is_send = (r8(cmd_str) == 115);
     int arg1 = sb + 96;
     int arg2 = sb + 160;
@@ -782,14 +756,14 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (match_prefix(cmd_str, "share o")) {
+  if (sh_pfx("share o")) {
     g_sns_share_on = (r8(cmd_str + 7) == 110);
     sns_send_hello(0xFFFF);
     if (g_sns_share_on == 1) shell_print("Share files (read-only): ON");
     else shell_print("Share files: OFF");
     return;
   }
-  if (hal_strcmp(cmd_str, "ls") || match_prefix(cmd_str, "ls ")) {
+  if (sh_eq("ls") || sh_pfx("ls ")) {
     int cnt = fs_count();
     if (PC_LS_COUNT_ONLY == 1) {
       hal_itoa(cnt, NUM_STR_BUF, 10);
@@ -798,7 +772,7 @@ void shell_exec_cmd(int cmd_str) {
       return;
     }
     int filter = 0;
-    if (match_prefix(cmd_str, "ls ")) {
+    if (sh_pfx("ls ")) {
       filter = cmd_str + 3;
       while (r8(filter) == 32) filter = filter + 1;
     }
@@ -809,7 +783,7 @@ void shell_exec_cmd(int cmd_str) {
       ls_target = SHELL_CWD_BUF;
     }
     if (ls_target != 0) {
-      if (hal_disk2_info(0) <= 0) { shell_print("No disk in /shelf"); return; }
+      if (sh_check_fat(ls_target) == 0) return;
       int lcnt = fat_list_dir(ls_target, FAT_LIST_BUF, 20);
       if (lcnt < 0) { shell_print("FAT read error"); return; }
       if (lcnt == 0) { shell_print("(empty)"); return; }
@@ -838,10 +812,10 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (match_prefix(cmd_str, "cat ")) {
+  if (sh_pfx("cat ")) {
     shell_resolve_path(cmd_str + 4, sb);
     if (is_shelf_path(sb)) {
-      if (hal_disk2_info(0) <= 0) { shell_print("No disk in /shelf"); return; }
+      if (sh_check_fat(sb) == 0) return;
       int fsz = fat_stat(sb);
       if (fsz < 0) { shell_print("File not found"); return; }
       int rsz = fsz;
@@ -881,10 +855,10 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (match_prefix(cmd_str, "rm ")) {
+  if (sh_pfx("rm ")) {
     shell_resolve_path(cmd_str + 3, sb);
     if (is_shelf_path(sb)) {
-      if (hal_disk2_info(0) <= 0) { shell_print("No disk in /shelf"); return; }
+      if (sh_check_fat(sb) == 0) return;
       if (fat_delete(sb) == 0) shell_print("Removed file");
       else shell_print("File not found");
       return;
@@ -893,10 +867,10 @@ void shell_exec_cmd(int cmd_str) {
     else shell_print("File not found");
     return;
   }
-  if (match_prefix(cmd_str, "mkdir ")) {
+  if (sh_pfx("mkdir ")) {
     shell_resolve_path(cmd_str + 6, sb);
     if (is_shelf_path(sb)) {
-      if (hal_disk2_info(0) <= 0) { shell_print("No disk in /shelf"); return; }
+      if (sh_check_fat(sb) == 0) return;
       if (fat_mkdir(sb) >= 0) shell_print("Created folder");
       else shell_print("mkdir failed");
     } else {
@@ -904,10 +878,10 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (match_prefix(cmd_str, "touch ")) {
+  if (sh_pfx("touch ")) {
     shell_resolve_path(cmd_str + 6, sb);
     if (is_shelf_path(sb)) {
-      if (hal_disk2_info(0) <= 0) { shell_print("No disk in /shelf"); return; }
+      if (sh_check_fat(sb) == 0) return;
       if (fat_stat(sb) < 0) fat_write_file(sb, "", 0);
       shell_print(sb);
       return;
@@ -916,7 +890,7 @@ void shell_exec_cmd(int cmd_str) {
     shell_print(sb);
     return;
   }
-  if (match_prefix(cmd_str, "cp ") || match_prefix(cmd_str, "mv ")) {
+  if (sh_pfx("cp ") || sh_pfx("mv ")) {
     int is_mv = (r8(cmd_str) == 109);
     int a1 = sb; int a2 = sb + 64; int sp1 = sb + 128; int sp2 = sb + 192;
     shell_split_two_args(cmd_str + 3, a1, a2);
@@ -926,7 +900,7 @@ void shell_exec_cmd(int cmd_str) {
     int s1_sh = is_shelf_path(sp1);
     int s2_sh = is_shelf_path(sp2);
     if (s1_sh == 1 && s2_sh == 1) {
-      if (hal_disk2_info(0) <= 0) { shell_print("No disk in /shelf"); return; }
+      if (sh_check_fat(sp1) == 0) return;
       if (is_mv == 1) {
         if (fat_rename(sp1, sp2) == 0) shell_print("Moved file");
         else shell_print("Move failed");
@@ -944,7 +918,7 @@ void shell_exec_cmd(int cmd_str) {
       return;
     }
     if (s1_sh == 1 && s2_sh == 0) {
-      if (hal_disk2_info(0) <= 0) { shell_print("No disk in /shelf"); return; }
+      if (sh_check_fat(sp1) == 0) return;
       int fsz = fat_stat(sp1);
       if (fsz < 0) { shell_print("File not found"); return; }
       int hb = heap_alloc(fsz + 16);
@@ -960,7 +934,7 @@ void shell_exec_cmd(int cmd_str) {
       return;
     }
     if (s1_sh == 0 && s2_sh == 1) {
-      if (hal_disk2_info(0) <= 0) { shell_print("No disk in /shelf"); return; }
+      if (sh_check_fat(sp2) == 0) return;
       int sidx = fs_find(sp1);
       if (sidx < 0) { shell_print("File not found"); return; }
       int rc = fat_write_file(sp2, fs_entry_data_ptr(sidx), fs_entry_size(sidx));
@@ -991,8 +965,8 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (hal_strcmp(cmd_str, "cd") || match_prefix(cmd_str, "cd ")) {
-    if (hal_strcmp(cmd_str, "cd")) {
+  if (sh_eq("cd") || sh_pfx("cd ")) {
+    if (sh_eq("cd")) {
       hal_memset(SHELL_CWD_BUF, 0, 48);
       hal_memcpy(SHELL_CWD_BUF, "/home", 5);
     } else {
@@ -1003,15 +977,15 @@ void shell_exec_cmd(int cmd_str) {
     shell_print(SHELL_CWD_BUF);
     return;
   }
-  if (hal_strcmp(cmd_str, "pwd")) {
+  if (sh_eq("pwd")) {
     shell_print(SHELL_CWD_BUF);
     return;
   }
-  if (match_prefix(cmd_str, "open ")) {
+  if (sh_pfx("open ")) {
     shell_open_file(cmd_str + 5);
     return;
   }
-  if (match_prefix(cmd_str, "run ")) {
+  if (sh_pfx("run ")) {
     int aid = shell_match_app_name(cmd_str + 4);
     if (aid > 0) {
       open_app_by_id(aid);
@@ -1021,7 +995,7 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (hal_strcmp(cmd_str, "date") || hal_strcmp(cmd_str, "time")) {
+  if (sh_eq("date") || sh_eq("time")) {
     clock_sync_from_hal();
     if (g_clk_year == 0) {
       shell_print("CLOCK UNSET (use Clock app)");
@@ -1052,7 +1026,7 @@ void shell_exec_cmd(int cmd_str) {
     shell_print(sb);
     return;
   }
-  if (hal_strcmp(cmd_str, "uptime")) {
+  if (sh_eq("uptime")) {
     int ms = hal_time();
     int up = srrp_kv(sb, 0, "Uptime: ", ms / 1000);
     up = srrp_kv(sb, up, "s (", ms);
@@ -1060,7 +1034,7 @@ void shell_exec_cmd(int cmd_str) {
     shell_print(sb);
     return;
   }
-  if (hal_strcmp(cmd_str, "history")) {
+  if (sh_eq("history")) {
     for (int hi = 0; hi < g_sh_cmd_cnt; hi++) {
       sb = sh_buf();
       int hp = srrp_append_str(sb, srrp_append_int(sb, 0, hi + 1), ": ");
@@ -1069,8 +1043,8 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (hal_strcmp(cmd_str, "deals")) { int sb_m = app_load_path("/apps/solitaire.spir", 1); if (sb_m != 0) app_unload_base(sb_m); return; }
-  if (hal_strcmp(cmd_str, "df")) {
+  if (sh_eq("deals")) { int sb_m = app_load_path("/apps/solitaire.spir", 1); if (sb_m != 0) app_unload_base(sb_m); return; }
+  if (sh_eq("df")) {
     srrp_append_str(sb, srrp_kv(sb, 0, "SpiralFS free: ", fs_free_bytes()), " B");
     shell_print(sb);
     int d2s = hal_disk2_info(0);
@@ -1084,33 +1058,33 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (match_prefix(cmd_str, "edit ")) {
+  if (sh_pfx("edit ")) {
     shell_resolve_path(cmd_str + 5, sb);
     edit_load_file(sb);
     wm_open(2, 28, 20, 214, 134, "SpiralEdit");
     shell_print("Opened in SpiralEdit");
     return;
   }
-  if (hal_strcmp(cmd_str, "ps")) {
+  if (sh_eq("ps")) {
     hal_itoa(g_num_tasks, NUM_STR_BUF, 10);
     shell_print("Active SpiralVM tasks:");
     shell_print(NUM_STR_BUF);
     return;
   }
-  if (hal_strcmp(cmd_str, "mem")) {
+  if (sh_eq("mem")) {
     int mp = srrp_kv(sb, 0, "VM RAM: ", hal_info(1) / 1024);
     mp = srrp_kv(sb, mp, " KB, HeapFree: ", heap_free_bytes() / 1024);
     srrp_append_str(sb, mp, " KB");
     shell_print(sb);
     return;
   }
-  if (hal_strcmp(cmd_str, "scumm") || match_prefix(cmd_str, "scumm ")) {
-    if (hal_strcmp(cmd_str, "scumm")) shell_launch_path(APP_SCUMM, "/shelf/vault");
+  if (sh_eq("scumm") || sh_pfx("scumm ")) {
+    if (sh_eq("scumm")) shell_launch_path(APP_SCUMM, "/shelf/vault");
     else { int sa = cmd_str + 6; while (r8(sa) == 32) sa = sa + 1; shell_launch_path(APP_SCUMM, sa); }
     return;
   }
-  if (hal_strcmp(cmd_str, "z") || match_prefix(cmd_str, "z ")) {
-    if (hal_strcmp(cmd_str, "z")) {
+  if (sh_eq("z") || sh_pfx("z ")) {
+    if (sh_eq("z")) {
       shell_launch_path(APP_ZORK, "/games/zork1.z3");
     } else {
       int zarg = cmd_str + 2;
@@ -1126,10 +1100,10 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (hal_strcmp(cmd_str, "mod") || match_prefix(cmd_str, "mod ") || hal_strcmp(cmd_str, "tracker") || match_prefix(cmd_str, "tracker ")) {
+  if (sh_eq("mod") || sh_pfx("mod ") || sh_eq("tracker") || sh_pfx("tracker ")) {
     int marg = 0;
-    if (match_prefix(cmd_str, "mod ")) marg = cmd_str + 4;
-    else if (match_prefix(cmd_str, "tracker ")) marg = cmd_str + 8;
+    if (sh_pfx("mod ")) marg = cmd_str + 4;
+    else if (sh_pfx("tracker ")) marg = cmd_str + 8;
     if (marg != 0) {
       while (r8(marg) == 32) marg = marg + 1;
       shell_resolve_path(marg, sb);
@@ -1140,45 +1114,45 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (hal_strcmp(cmd_str, "beep") || match_prefix(cmd_str, "tone ")) {
+  if (sh_eq("beep") || sh_pfx("tone ")) {
     int rc = audio_tone(440, 90);
     if (rc < 0) shell_print("No audio device");
     else shell_print("Tone played");
     return;
   }
-  if (match_prefix(cmd_str, "load ")) {
+  if (sh_pfx("load ")) {
     int mh = app_load_path(cmd_str + 5, 0);
     if (mh == 0) shell_print(LOADER_ERR_BUF);
     else { app_unload_base(mh); shell_print("Loaded & verified OK"); }
     return;
   }
-  if (hal_strcmp(cmd_str, "net")) {
+  if (sh_eq("net")) {
     if (g_has_snet == 1) shell_print("StudioNet 1.0: SNS/SDP/SRRP online");
     else shell_print("no network (StudioNet card absent)");
     return;
   }
-  if (hal_strcmp(cmd_str, "cc") || hal_strcmp(cmd_str, "rebuild") || hal_strcmp(cmd_str, "make")) {
+  if (sh_eq("cc") || sh_eq("rebuild") || sh_eq("make")) {
     int rc = cc_rebuild_os_image();
     if (rc > 0) shell_print("Rebuilt SPIR OS (Sectors 64..319)");
     else shell_print(CC_ERR_MSG);
     return;
   }
-  if (hal_strcmp(cmd_str, "asm")) {
+  if (sh_eq("asm")) {
     asm_rebuild_native_cores();
     shell_print("Assembled TC-32 & x86 Native Cores OK");
     return;
   }
-  if (hal_strcmp(cmd_str, "workers")) {
+  if (sh_eq("workers")) {
     spawn_compute_workers(50000);
     shell_print("Spawned 2 preemptive VM compute tasks");
     return;
   }
-  if (hal_strcmp(cmd_str, "theme")) {
+  if (sh_eq("theme")) {
     theme_select(g_current_theme_idx + 1);
     shell_print("Switched desktop theme");
     return;
   }
-  if (match_prefix(cmd_str, "write ")) {
+  if (sh_pfx("write ")) {
     byte wa1[64]; byte wa2[128];
     hal_memset(wa1, 0, 64);
     hal_memset(wa2, 0, 128);
@@ -1198,7 +1172,7 @@ void shell_exec_cmd(int cmd_str) {
       shell_resolve_path(wa1, wp);
       int wrc = -1;
       if (is_shelf_path(wp)) {
-        if (hal_disk2_info(0) <= 0) { shell_print("No disk in /shelf"); return; }
+        if (sh_check_fat(wp) == 0) return;
         wrc = fat_write_file(wp, wa2, hal_strlen(wa2));
       } else {
         wrc = fs_write(wp, wa2, hal_strlen(wa2));
@@ -1210,7 +1184,7 @@ void shell_exec_cmd(int cmd_str) {
     }
     return;
   }
-  if (hal_strcmp(cmd_str, "clear")) {
+  if (sh_eq("clear")) {
     hal_memset(SHELL_OUT_BUF, 0, 5 * 48);
     hal_memset(SHELL_HIST_BUF, 0, 32 * 96);
     if (g_shell_tv != 0) tv_clear(g_shell_tv);
@@ -1219,28 +1193,28 @@ void shell_exec_cmd(int cmd_str) {
     g_shell_scroll = 0;
     return;
   }
-  if (hal_strcmp(cmd_str, "lines")) {
+  if (sh_eq("lines")) {
     for (int li = 0; li < 30; li++) {
       shell_print("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH");
     }
     return;
   }
-  if (hal_strcmp(cmd_str, "reboot")) {
+  if (sh_eq("reboot")) {
     sns_send_bye();
     hal_reboot();
     return;
   }
-  if (hal_strcmp(cmd_str, "shutdown") || hal_strcmp(cmd_str, "poweroff")) {
+  if (sh_eq("shutdown") || sh_eq("poweroff")) {
     os_shutdown();
     return;
   }
-  if (hal_strcmp(cmd_str, "lspci")) { if (eth_call(13, 0, 0) == 0) shell_print("No PCI"); return; }
-  if (hal_strcmp(cmd_str, "ifconfig") || hal_strcmp(cmd_str, "net")) {
+  if (sh_eq("lspci")) { if (eth_call(13, 0, 0) == 0) shell_print("No PCI"); return; }
+  if (sh_eq("ifconfig") || sh_eq("net")) {
     if (eth_call(12, 0, 0) == 0) shell_print("eth0: no card");
     return;
   }
-  if (hal_strcmp(cmd_str, "vol") || match_prefix(cmd_str, "vol ")) {
-    if (match_prefix(cmd_str, "vol ")) {
+  if (sh_eq("vol") || sh_pfx("vol ")) {
+    if (sh_pfx("vol ")) {
       int p = 4; while (r8(cmd_str + p) == 32) p = p + 1;
       int v = 0; int got = 0;
       while (r8(cmd_str + p) >= 48 && r8(cmd_str + p) <= 57) { v = v * 10 + (r8(cmd_str + p) - 48); p = p + 1; got = 1; }
@@ -1249,32 +1223,39 @@ void shell_exec_cmd(int cmd_str) {
     int vb = sh_buf(); int vp = srrp_kv(vb, 0, "vol=", g_aud_vol);
     vp = srrp_kv(vb, vp, " mute=", g_aud_mute); w8(vb + vp, 0); shell_print(vb); return;
   }
-  if (hal_strcmp(cmd_str, "mute")) {
+  if (sh_eq("mute")) {
     audio_toggle_mute();
     int mb = sh_buf(); int mp = srrp_kv(mb, 0, "vol=", g_aud_vol);
     mp = srrp_kv(mb, mp, " mute=", g_aud_mute); w8(mb + mp, 0); shell_print(mb); return;
   }
-  if (hal_strcmp(cmd_str, "audio")) {
+  if (sh_eq("audio selftest")) { hda_call(1015, 0, 0); return; }
+  if (sh_eq("audio")) {
     if (hda_call(1010, 0, 0) == 0) {
       if (hal_audio_info(0) == 0) shell_print("audio: no audio");
       else { int ob = sh_buf(); int op = srrp_kv(ob, 0, "SB16/PCM Hz=", audio_rate()); w8(ob + op, 0); shell_print(ob); }
     }
     return;
   }
-  if (hal_strcmp(cmd_str, "hdadump") || match_prefix(cmd_str, "hdadump ")) {
+  if (sh_eq("hdainfo")) { if (hda_call(1013, 0, 0) == 0) shell_print("audio: no HDA"); return; }
+  if (sh_eq("build all")) { bod_call(1002, 0, 0); return; }
+  if (sh_eq("build clean")) { bod_call(1003, 0, 0); return; }
+  if (sh_eq("setupstore") || sh_pfx("setupstore ")) {
+    bod_call(1004, sh_pfx("setupstore -y"), 0); return;
+  }
+  if (sh_eq("hdadump") || sh_pfx("hdadump ")) {
     int fp = 0; if (r8(cmd_str + 7) == 32 && r8(cmd_str + 8) != 0) fp = cmd_str + 8;
     if (hda_call(1011, fp, 0) == 0) shell_print("hdadump: no HDA");
     return;
   }
-  if (match_prefix(cmd_str, "nslookup ")) { eth_call(10, cmd_str + 9, 0); return; }
-  if (match_prefix(cmd_str, "fetch ")) { eth_call(11, cmd_str + 6, 0); return; }
-  if (hal_strcmp(cmd_str, "transcript") || match_prefix(cmd_str, "transcript ")) {
+  if (sh_pfx("nslookup ")) { eth_call(10, cmd_str + 9, 0); return; }
+  if (sh_pfx("fetch ")) { eth_call(11, cmd_str + 6, 0); return; }
+  if (sh_eq("transcript") || sh_pfx("transcript ")) {
     int tp = "/home/shell-transcript.txt"; if (hal_disk2_info(0) > 0) tp = "/shelf/shell-transcript.txt";
     if (r8(cmd_str + 10) == 32 && r8(cmd_str + 11) != 0) tp = cmd_str + 11;
     if (tv_save_transcript(g_shell_tv, tp) >= 0) shell_print("Transcript saved"); else shell_print("Save err");
     return;
   }
-  if (match_prefix(cmd_str, "seq ")) {
+  if (sh_pfx("seq ")) {
     int n = 0; int si = 4;
     while (r8(cmd_str + si) >= 48 && r8(cmd_str + si) <= 57) { n = n * 10 + (r8(cmd_str + si) - 48); si = si + 1; }
     if (n > 2000) n = 2000;
@@ -1474,6 +1455,7 @@ void shell_sync_sel(int mods) {
 }
 
 void app_key_shell(int ascii, int vk, int mods) {
+  if (r32(0x047D54) != 0) { hda_call(1014, vk, 0); return; }
   if (g_shell_cursor > g_shell_in_len) g_shell_cursor = g_shell_in_len;
   int ca = ascii;
   if ((mods & 2) != 0 && ascii >= 65) ca = ascii & 31;

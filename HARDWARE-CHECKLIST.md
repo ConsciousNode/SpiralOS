@@ -10,3 +10,16 @@
 6. **Shell Soft-Wrapping & Horizontal Input Scrolling (`F1`)**: In `SpiralSh`, run `help`, run `lines` (30 lines of 80-character output), and type a 60+ character line without pressing `Enter`; confirm all output wraps cleanly inside the black terminal rectangle, the newest lines and `$ ` prompt stay visible at the bottom, and the input line scrolls horizontally without drawing a single pixel outside the window border. *If any character clips or spills:* record the window `(w, h)` and command used.
 7. **Window Resize & All-App Containment (`F1`)**: Open `SpiralFiles`, `SpiralEdit`, `SpiralCalc`, `SpiralChat`, and `SpiralWeb` from the `[Spiral]` menu and drag each window's bottom-right resize grip to minimum (`80×50`) and maximum (`320×172`) size; confirm title bars, taskbar buttons, filenames, and widgets stay strictly inside their window frames. *If any widget overflows:* record the app name and window dimensions.
 8. **BIOS `INT 13h` Real-Mode Thunk Persistence**: In `SpiralFiles`, click `[+New]` to create `/home/note.txt` (triggering the 16-bit Real-Mode `INT 13h AH=03h` write thunk at `0x7F40` since booted from USB drive `>= 0x80`), then run `reboot` in `SpiralSh`; confirm the machine returns cleanly to 32-bit Protected Mode after the save and `/home/note.txt` is present in `SpiralFiles` after reboot. *If save fails or hangs on thunk return:* record whether the BIOS modified `CR0`, `GDTR`, or segment registers during `INT 13h AH=03h`.
+
+---
+
+## SpiralOS 1.10 "Capsule Corp" — Real-Hardware Checklist
+
+1. **USB Stick / Hard Disk MBR Boot:** Write `spiralos.img` to a USB stick (`dd if=spiralos.img of=/dev/sdX bs=512`), verify MBR Partition 1 (`0x80` active, LBA `0..2879`), and boot on real x86 hardware (e.g. Toshiba laptop).
+2. **Storage Partition (`setupstore`):** Run `setupstore`, verify it names the boot device LBA range and size and does nothing if declined (`n`). Confirm with `y`, verify Partition 2 (`0x0C` FAT32) mounts at `/store`, and read `/store` files back on a host OS.
+3. **Non-FAT `/shelf` Protection:** With an internal non-FAT SATA/HDD on BIOS drive `0x81`, run `ls /shelf` and `touch /shelf/test.txt`. Confirm SpiralOS prints `No disk in /shelf (drive 0x81: not FAT)` and writes zero bytes to drive `0x81`.
+4. **HDA Diagnostics (`hdadump`, `hdadump -`, `hdainfo`):**
+   - Run `hdadump` (writes `/store/hda.txt` when `/store` is mounted, else valid FAT `/shelf/hda.txt`, else `/home/hda.txt`).
+   - Run `hdadump -` to inspect the codec dump on screen a page at a time (any key advances).
+   - Run `hdainfo` to verify live readback of `SD0CTL`/`SD0LPIB`, AFG GPIO count/data/mask/dir, path node amp gains (L+R), and pin ctl/EAPD/jack-sense.
+5. **Multi-Pin Audio Output (Speaker & Headphones):** Play `beep` with headphones unplugged and confirm internal speaker plays (EAPD enabled). Plug in headphones, wait ~0.5 s for jack-sense poll, play `beep`, and confirm audio routes to headphones with internal speaker muted.

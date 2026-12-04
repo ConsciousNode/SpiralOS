@@ -1556,6 +1556,7 @@
       this.mouseX = 160;
       this.mouseY = 100;
       this.mouseButtons = 0;
+    this.mouseWheel = 0;
       this.spiralDiskImage = null;
       this.disk2Image = null;
       this.pcmSound = new TabCompSound(this);
@@ -2493,29 +2494,35 @@
           break;
         }
         // [INLINE: TabComp Disk Unit 1 (SYS 37..39) & Stereo 16-bit PCM Device (SYS 40..41)]
-        case 37: { // DISK2_INFO(cmd) -> sector count (0 if ejected)
-          r[0] = this.disk2Image ? Math.floor(this.disk2Image.length / 512) : 0;
+        case 37: { // DISK2_INFO(cmd) -> sector count (0x40000001: boot drive id, 0x40000000: storeDisk secs, 0: disk2Image secs)
+          if ((r[0] >>> 0) === 0x40000001) { r[0] = this.storeDisk ? 0x80 : 0x00; break; }
+          const img = (((r[0] & 0x40000000) !== 0) || ((r[0] | 0) === 1)) ? (this.storeDisk || this.spiralDiskImage) : this.disk2Image;
+          r[0] = img ? Math.floor(img.length / 512) : 0;
           break;
         }
         case 38: { // DISK2_READ(lba, count, dst_phys_addr) -> 0 ok, -1 ejected, -2 err
-          const lba = r[0] >>> 0;
+          const isStore = (r[0] & 0x40000000) !== 0;
+          const lba = (r[0] & 0x3FFFFFFF) >>> 0;
           const cnt = r[1] | 0;
           const dst = r[2] >>> 0;
-          if (!this.disk2Image) { r[0] = -1; break; }
-          const tot = Math.floor(this.disk2Image.length / 512);
+          const img = isStore ? (this.storeDisk || this.spiralDiskImage) : this.disk2Image;
+          if (!img) { r[0] = -1; break; }
+          const tot = Math.floor(img.length / 512);
           if (cnt <= 0 || lba + cnt > tot || dst + cnt * 512 > this.ram.length) { r[0] = -2; break; }
-          this.ram.set(this.disk2Image.subarray(lba * 512, (lba + cnt) * 512), dst);
+          this.ram.set(img.subarray(lba * 512, (lba + cnt) * 512), dst);
           r[0] = 0;
           break;
         }
         case 39: { // DISK2_WRITE(lba, count, src_phys_addr) -> 0 ok, -1 ejected, -2 err
-          const lba = r[0] >>> 0;
+          const isStore = (r[0] & 0x40000000) !== 0;
+          const lba = (r[0] & 0x3FFFFFFF) >>> 0;
           const cnt = r[1] | 0;
           const src = r[2] >>> 0;
-          if (!this.disk2Image) { r[0] = -1; break; }
-          const tot = Math.floor(this.disk2Image.length / 512);
+          const img = isStore ? (this.storeDisk || this.spiralDiskImage) : this.disk2Image;
+          if (!img) { r[0] = -1; break; }
+          const tot = Math.floor(img.length / 512);
           if (cnt <= 0 || lba + cnt > tot || src + cnt * 512 > this.ram.length) { r[0] = -2; break; }
-          this.disk2Image.set(this.ram.subarray(src, src + cnt * 512), lba * 512);
+          img.set(this.ram.subarray(src, src + cnt * 512), lba * 512);
           r[0] = 0;
           break;
         }

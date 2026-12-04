@@ -27,7 +27,7 @@ const {
 const { compileSpiralSource, compileAppModule, expandImports } = require("../compiler/spiralc.js");
 const { rasterizeCnswMark } = require("./rasterize-splash.js");
 
-const MIN_REQUIRED_FREE_BYTES = 48 * 1024; // 49,152 bytes (48 KB for 1.9 full-feature 1.44 MB floppy)
+const MIN_REQUIRED_FREE_BYTES = 128 * 1024; // 49,152 bytes (48 KB for 1.9 full-feature 1.44 MB floppy)
 
 function readCanonicalVersion(rootDir) {
   const ksp = fs.readFileSync(path.join(rootDir, "os/kernel.sp"), "utf8");
@@ -240,7 +240,7 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
 
   // 1. Build all three Native Cores (TC-32, x86, and Triton T3)
   const tc32Core = buildTC32Core();
-  const x86Core = buildX86Core("SpiralOS 1.8", { brokenTimeMs: pcMode === "b", brokenShutdownReturn: pcMode === "g", pciBus0Only: pcMode === "pci0", hwIoUnrestricted: pcMode === "hwio_open", hwIoMmioUnrestricted: pcMode === "hwio_mmio_open" });
+  const x86Core = buildX86Core("SpiralOS 1.8", { brokenTimeMs: pcMode === "b", brokenShutdownReturn: pcMode === "g", pciBus0Only: pcMode === "pci0", hwIoUnrestricted: pcMode === "hwio_open", hwIoMmioUnrestricted: pcMode === "hwio_mmio_open", pcStoreAny0x80: pcMode === "store_any_0x80" });
   const tritonCore = buildTritonCore();
 
   // 2. Populate SpiralFS (768 KB usable volume across Sectors 320..1919, skipping 960..1023)
@@ -278,6 +278,7 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
     if (pcMode === "aud1" && diskRel === "os/audio.sp") content = content.replace("const PC_AUDIO_DROP_LAST = 0;", "const PC_AUDIO_DROP_LAST = 1;");
     if (pcMode === "aud2" && diskRel === "os/audio.sp") content = content.replace("const PC_AUDIO_SWAP_PAN  = 0;", "const PC_AUDIO_SWAP_PAN  = 1;");
     if (pcMode === "hda_no_stop" && diskRel === "os/audio.sp") content = content.replace("const PC_HDA_NO_STOP     = 0;", "const PC_HDA_NO_STOP     = 1;");
+    if (pcMode === "shelf_write_nonfat" && diskRel === "os/fat.sp") content = content.replace("const PC_SHELF_WRITE_NONFAT = 0;", "const PC_SHELF_WRITE_NONFAT = 1;");
     if (pcMode === "tv_drop" && diskRel === "os/textview.sp") content = content.replace("const PC_TV_DROP_EARLY = 0;", "const PC_TV_DROP_EARLY = 1;");
     if (pcMode === "tv_copy" && diskRel === "os/textview.sp") content = content.replace("const PC_TV_COPY_SHORT = 0;", "const PC_TV_COPY_SHORT = 1;");
     if (pcMode === "r8139_rx" && diskRel === "os/eth.sp") content = content.replace("const PC_RTL8139_BAD_RXPTR = 0;", "const PC_RTL8139_BAD_RXPTR = 1;");
@@ -415,11 +416,30 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
     if (pcMode === "http_dec_chunk" && appName === "eth") appSrc = appSrc.replace("const PC_HTTP_DEC_CHUNK    = 0;", "const PC_HTTP_DEC_CHUNK    = 1;");
     if (pcMode === "vanta_swap_spec" && appName === "browser") appSrc = appSrc.replace("const PC_VANTA_SWAP_SPEC  = 0;", "const PC_VANTA_SWAP_SPEC  = 1;");
     if (pcMode === "vanta_no_p_close" && appName === "browser") appSrc = appSrc.replace("const PC_VANTA_NO_P_CLOSE = 0;", "const PC_VANTA_NO_P_CLOSE = 1;");
+    if (pcMode === "hda_bdl_off4k" && appName === "hda") appSrc = appSrc.replace("const PC_HDA_BDL_OFF4K  = 0;", "const PC_HDA_BDL_OFF4K  = 1;");
+    if (pcMode === "hdainfo_fake" && appName === "hda") appSrc = appSrc.replace("const PC_HDAINFO_FAKE    = 0;", "const PC_HDAINFO_FAKE    = 1;");
+    if (pcMode === "store_any_0x80" && appName === "build") appSrc = appSrc.replace("const PC_STORE_ANY_0X80      = 0;", "const PC_STORE_ANY_0X80      = 1;");
+    if (pcMode === "httpd_traversal" && appName === "eth") appSrc = appSrc.replace("const PC_HTTPD_ALLOW_TRAVERSAL = 0;", "const PC_HTTPD_ALLOW_TRAVERSAL = 1;");
+    if (pcMode === "store_past_end" && appName === "build") appSrc = appSrc.replace("const PC_STORE_OVERWRITE_END = 0;", "const PC_STORE_OVERWRITE_END = 1;");
+    if (pcMode === "cache_no_cc_hash" && appName === "build") appSrc = appSrc.replace("const PC_CACHE_NO_CC_HASH    = 0;", "const PC_CACHE_NO_CC_HASH = 1;");
     const packedAppSrc = stripSpForFloppy(appSrc);
     spfs.writeFile("/src/app_" + appName + ".sp", packedAppSrc, (packedAppSrc.length + 511) & ~511);
-    const modRes = compileAppModule(appSrc, (p) => spfs.readFile(p));
-    spfs.writeFile("/apps/" + appName + ".spir", modRes.image, (modRes.image.length + 511) & ~511);
-    builtApps.push({ name: appName, path: "/apps/" + appName + ".spir", bytes: modRes.totalBytes, codeBytes: modRes.codeBytes, stringBytes: modRes.stringBytes, relocCount: modRes.relocCount });
+    // Capsule Corp (§1): Only the 6 bootstrap modules ship prebuilt; the other 18 ship as source only and build on first launch.
+    const BOOTSTRAP_APPS = new Set(["desk", "files", "build", "sysmon", "hda", "eth"]);
+    if (BOOTSTRAP_APPS.has(appName)) {
+      const fnv1a = (bytes) => {
+        let h = 0x811C9DC5 | 0;
+        for (let i = 0; i < bytes.length; i++) h = Math.imul((h ^ bytes[i]) | 0, 0x01000193) | 0;
+        return h >>> 0;
+      };
+      const ccBytes = spfs.readFile("/src/cc.sp") || new Uint8Array(0);
+      const srcBytes = spfs.readFile("/src/app_" + appName + ".sp") || new Uint8Array(0);
+      const modRes = compileAppModule(appSrc, (p) => spfs.readFile(p), {
+        cacheKey: { srcHash: fnv1a(srcBytes), ccHash: fnv1a(ccBytes), abiVer: 110 }
+      });
+      spfs.writeFile("/apps/" + appName + ".spir", modRes.image, (modRes.image.length + 511) & ~511);
+      builtApps.push({ name: appName, path: "/apps/" + appName + ".spir", bytes: modRes.totalBytes, codeBytes: modRes.codeBytes, stringBytes: modRes.stringBytes, relocCount: modRes.relocCount });
+    }
   }
   if (Array.isArray(opts.extraApps)) {
     for (const ea of opts.extraApps) {

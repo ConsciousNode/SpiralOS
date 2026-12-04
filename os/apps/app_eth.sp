@@ -22,6 +22,9 @@ const PC_TCP_NO_FIN_ACK    = 0;
 const PC_TCP_BAD_WIN       = 0;
 const PC_DNS_NO_LOOP_CHK   = 0;
 const PC_HTTP_DEC_CHUNK    = 0;
+const PC_HTTPD_ALLOW_TRAVERSAL = 0;
+const HTTPD_MAX_FILE = 65536;
+const HTTPD_TIMEOUT_MS = 3000;
 
 // Network Status Enum (documented for Network App §3)
 const NET_ST_OK            = 0;
@@ -60,6 +63,7 @@ const SOCK_RX_CAP = 16384;
 // 32:mss 36:srtt 40:rttvar 44:rto 48:rtx_at 52:rtx_cnt 56:rx_buf 60:rx_head 64:rx_tail
 // 68:tx_buf 72:tx_len 76:tx_seq 80:tx_flags 84:err 88:t_send 92:tw_until
 int g_socks;
+int g_httpd_on; int g_httpd_root; int g_httpd_t0; int g_httpd_req_cnt; int g_httpd_busy;
 int g_tcp_next_port;
 int g_tcp_bad_drops;
 int g_tcp_rtx_total;
@@ -346,7 +350,38 @@ void tcp_on_segment(int f, int ihl, int tlen) {
     int c = g_socks + i * SOCK_STRIDE;
     if (r32(c) != 0 && r32(c + 4) == sip && r32(c + 8) == sport && r32(c + 12) == dport) { s = c; break; }
   }
-  if (s == 0) { g_tcp_bad_drops = g_tcp_bad_drops + 1; return; }
+  if (s == 0) {
+    if ((fl & 2) != 0 && dport == 80) {
+      arp_cache_put(sip, f + 6);
+      int hs = g_socks + 3 * SOCK_STRIDE;
+      if (g_httpd_on != 0 && r32(hs) == 0) {
+        int rbuf = r32(hs + 56); int tbuf = r32(hs + 68);
+        hal_memset(hs, 0, SOCK_STRIDE);
+        if (rbuf == 0) rbuf = abi_heap_alloc(SOCK_RX_CAP);
+        if (tbuf == 0) tbuf = abi_heap_alloc(2048);
+        w32(hs + 56, rbuf); w32(hs + 68, tbuf);
+        int iss = 0x20000000 + (hal_time() * 1103515245 & 0x0FFFFFFF);
+        w32(hs + 0, 2); w32(hs + 4, sip); w32(hs + 8, sport); w32(hs + 12, 80);
+        w32(hs + 16, iss + 1); w32(hs + 20, iss + 1); w32(hs + 24, seq + 1);
+        int hw = wnd; if (hw <= 0) hw = 4096; w32(hs + 28, hw); w32(hs + 32, 1024);
+        w32(hs + 44, 300);
+        g_httpd_t0 = hal_time();
+        tcp_send_seg(hs, iss, seq + 1, 0x12, 0, 0, 1);
+        return;
+      } else {
+        // Share OFF or busy (max 1 concurrent connection): send TCP RST|ACK
+        int rs = abi_heap_alloc(SOCK_STRIDE);
+        if (rs != 0) {
+          hal_memset(rs, 0, SOCK_STRIDE);
+          w32(rs + 4, sip); w32(rs + 8, sport); w32(rs + 12, 80);
+          tcp_send_seg(rs, 0, seq + 1, 0x14, 0, 0, 0);
+          abi_heap_free(rs);
+        }
+        return;
+      }
+    }
+    g_tcp_bad_drops = g_tcp_bad_drops + 1; return;
+  }
   int st = r32(s);
 
   // RST handling
@@ -563,9 +598,217 @@ int sock_poll(int fd) {
 // ============================================================================
 // Packet Polling (ARP, ICMP, DHCP, DNS, TCP, StudioNet)
 // ============================================================================
+
+int h_hex(int c) {
+  if (c >= 48 && c <= 57) return c - 48;
+  if (c >= 65 && c <= 70) return c - 55;
+  if (c >= 97 && c <= 102) return c - 87;
+  return -1;
+}
+
+int h_ctype(int p) {
+  int l = hal_strlen(p);
+  if (l >= 4 && r8(p + l - 4) == 46) {
+    int c1 = r8(p + l - 3) | 32; int c2 = r8(p + l - 2) | 32; int c3 = r8(p + l - 1) | 32;
+    if ((c1 == 116 && c2 == 120 && c3 == 116) || (c1 == 99 && c2 == 102 && c3 == 103) || (c1 == 108 && c2 == 111 && c3 == 103)) return "text/plain";
+    if (c1 == 104 && c2 == 116 && (c3 == 109 || c3 == 115)) return "text/html";
+    if (c1 == 98 && c2 == 109 && c3 == 112) return "image/bmp";
+  }
+  if (l >= 5 && r8(p + l - 5) == 46 && (r8(p + l - 4) | 32) == 104 && (r8(p + l - 1) | 32) == 108) return "text/html";
+  if (l >= 3 && r8(p + l - 3) == 46 && (r8(p + l - 2) | 32) == 115 && (r8(p + l - 1) | 32) == 112) return "text/plain";
+  return "application/octet-stream";
+}
+
+void httpd_send_resp(int code_str, int ctype, int body, int blen) {
+  int hdr = abi_heap_alloc(256);
+  int hp = abi_srrp_app_str(hdr, 0, "HTTP/1.0 ");
+  hp = abi_srrp_app_str(hdr, hp, code_str);
+  hp = abi_srrp_app_str(hdr, hp, "\r\nContent-Type: ");
+  hp = abi_srrp_app_str(hdr, hp, ctype);
+  hp = abi_srrp_app_str(hdr, hp, "\r\nContent-Length: ");
+  hp = abi_srrp_app_int(hdr, hp, blen);
+  hp = abi_srrp_app_str(hdr, hp, "\r\nConnection: close\r\n\r\n");
+  sock_send(3, hdr, hp);
+  abi_heap_free(hdr);
+  if (body != 0 && blen > 0) {
+    int off = 0;
+    while (off < blen) {
+      int ch = blen - off; if (ch > 1024) ch = 1024;
+      if (sock_send(3, body + off, ch) <= 0) break;
+      off = off + ch;
+    }
+  }
+  int s3 = sock_ptr(3); if (s3 != 0) { tcp_send_seg(s3, r32(s3 + 20), r32(s3 + 24), 0x11, 0, 0, 0); w32(s3, 0); }
+  g_httpd_busy = 0;
+}
+
+void httpd_poll() {
+  if (g_httpd_on == 0 || g_httpd_busy != 0) return;
+  int s = g_socks + 3 * SOCK_STRIDE;
+  int st = r32(s);
+  if (st == 0) return;
+  if (hal_time() - g_httpd_t0 > HTTPD_TIMEOUT_MS) {
+    tcp_send_seg(s, r32(s + 20), r32(s + 24), 0x04, 0, 0, 0);
+    w32(s, 0);
+    return;
+  }
+  int rlen = sock_rx_avail(s); int rbuf = r32(s + 56);
+  if (rlen <= 0 || rbuf == 0) return;
+  int rx = abi_heap_alloc(520);
+  int rl2 = rlen; if (rl2 > 512) rl2 = 512;
+  int rt = r32(s + 64);
+  for (int ri = 0; ri < rl2; ri++) w8(rx + ri, r8(rbuf + ((rt + ri) & (SOCK_RX_CAP - 1))));
+  w8(rx + rl2, 0); rlen = rl2;
+  int done = 0;
+  for (int i = 0; i + 1 < rlen; i++) {
+    if (r8(rx + i) == 10 && r8(rx + i + 1) == 10) { done = 1; break; }
+    if (i + 3 < rlen && r8(rx + i) == 13 && r8(rx + i + 1) == 10 && r8(rx + i + 2) == 13 && r8(rx + i + 3) == 10) { done = 1; break; }
+  }
+  if (done == 0 && rlen < 512) { abi_heap_free(rx); return; }
+  w32(s + 64, r32(s + 60)); g_httpd_busy = 1;
+  g_httpd_req_cnt = g_httpd_req_cnt + 1;
+
+  // Enforce GET only
+  if (rlen < 5 || r8(rx) != 71 || r8(rx + 1) != 69 || r8(rx + 2) != 84 || r8(rx + 3) != 32) {
+    httpd_send_resp("405", "text/plain", "405\n", 9); return;
+  }
+  int raw = abi_heap_alloc(256); int dec = abi_heap_alloc(256);
+  int rp = 0; int p = 4;
+  while (p < rlen && rp < 200) {
+    int c = r8(rx + p);
+    if (c == 32 || c == 13 || c == 10 || c == 63) break;
+    w8(raw + rp, c); rp = rp + 1; p = p + 1;
+  }
+  w8(raw + rp, 0); abi_heap_free(rx);
+
+  // URL-decode %XX and check path traversal
+  int dp = 0; int bad = 0;
+  if (rp == 0 || r8(raw) != 47) bad = 1;
+  if (rp >= 2 && r8(raw) == 47 && r8(raw + 1) == 47) bad = 1;
+  for (int i = 0; i < rp && dp < 200; i++) {
+    int c = r8(raw + i);
+    if (c == 37 && i + 2 < rp) {
+      int h1 = h_hex(r8(raw + i + 1)); int h2 = h_hex(r8(raw + i + 2));
+      if (h1 >= 0 && h2 >= 0) { c = (h1 << 4) | h2; i = i + 2; }
+    }
+    if (c == 0 || c == 92) bad = 1;
+    w8(dec + dp, c); dp = dp + 1;
+  }
+  w8(dec + dp, 0);
+  for (int i = 0; i + 1 < dp; i++) {
+    if (r8(dec + i) == 46 && r8(dec + i + 1) == 46) bad = 1;
+  }
+  // Reject explicit absolute escape paths like /etc/... or /src/... when serving /home or /store
+  if (dp >= 5 && r8(dec) == 47 && ((r8(dec + 1) == 101 && r8(dec + 2) == 116 && r8(dec + 3) == 99 && r8(dec + 4) == 47) || (r8(dec + 1) == 115 && r8(dec + 2) == 114 && r8(dec + 3) == 99 && r8(dec + 4) == 47))) bad = 1;
+
+  if (bad != 0 && PC_HTTPD_ALLOW_TRAVERSAL == 0) {
+    abi_heap_free(raw); abi_heap_free(dec);
+    httpd_send_resp("403 Forbidden", "text/plain", "403\n", 10);
+    return;
+  }
+
+  // Directory listing for GET /
+  if (dp == 1 && r8(dec) == 47) {
+    int html = abi_heap_alloc(4096);
+    int hp = abi_srrp_app_str(html, 0, "<html><body><ul>\n");
+    if (g_httpd_root == 1) hp = abi_srrp_app_str(html, hp, "/store"); else hp = abi_srrp_app_str(html, hp, "/home");
+    hp = abi_srrp_app_str(html, hp, "");
+    if (g_httpd_root == 1) {
+      abi_fat_select_path("/store");
+      if (abi_fat_ensure() == 0) {
+        int lst = abi_heap_alloc(1536);
+        int cnt = abi_fat_list("/store", lst, 24);
+        for (int i = 0; i < cnt && hp < 3800; i++) {
+          int nm = lst + i * 64;
+          hp = abi_srrp_app_str(html, hp, "<li><a href=\"/"); hp = abi_srrp_app_str(html, hp, nm);
+          hp = abi_srrp_app_str(html, hp, "\">"); hp = abi_srrp_app_str(html, hp, nm);
+          hp = abi_srrp_app_str(html, hp, "</a></li>\n");
+        }
+        abi_heap_free(lst);
+      }
+    } else {
+      int n = abi_fs_count();
+      for (int i = 0; i < n && hp < 3800; i++) {
+        int idx = abi_fs_nth(i); int fp = abi_fs_entry_ptr(idx);
+        if (r8(fp) == 47 && r8(fp + 1) == 104 && r8(fp + 2) == 111 && r8(fp + 3) == 109 && r8(fp + 4) == 101 && r8(fp + 5) == 47) {
+          hp = abi_srrp_app_str(html, hp, "<li><a href=\"/"); hp = abi_srrp_app_str(html, hp, fp + 6);
+          hp = abi_srrp_app_str(html, hp, "\">"); hp = abi_srrp_app_str(html, hp, fp + 6);
+          hp = abi_srrp_app_str(html, hp, "</a></li>\n");
+        }
+      }
+    }
+    hp = abi_srrp_app_str(html, hp, "</ul></body></html>\n");
+    httpd_send_resp("200 OK", "text/html", html, hp);
+    abi_heap_free(html); abi_heap_free(raw); abi_heap_free(dec);
+    return;
+  }
+
+  // Build target path under share root (or raw path if PC_HTTPD_ALLOW_TRAVERSAL == 1)
+  int fpath = abi_heap_alloc(256); int fp0 = 0;
+  if (PC_HTTPD_ALLOW_TRAVERSAL != 0 && bad != 0) {
+    // Strip leading /.. if present for traversal positive control
+    int tp = dec;
+    if (dp >= 4 && r8(dec) == 47 && r8(dec + 1) == 46 && r8(dec + 2) == 46 && r8(dec + 3) == 47) tp = dec + 3;
+    fp0 = abi_srrp_app_str(fpath, 0, tp);
+  } else {
+    if (g_httpd_root == 1) fp0 = abi_srrp_app_str(fpath, 0, "/store");
+    else fp0 = abi_srrp_app_str(fpath, 0, "/home");
+    fp0 = abi_srrp_app_str(fpath, fp0, dec);
+  }
+  w8(fpath + fp0, 0);
+
+  if (g_httpd_root == 1 && (PC_HTTPD_ALLOW_TRAVERSAL == 0 || bad == 0)) {
+    abi_fat_select_path("/store");
+    if (abi_fat_ensure() != 0) {
+      httpd_send_resp("404 Not Found", "text/plain", "404\n", 10);
+    } else {
+      int fsz = abi_fat_stat(fpath);
+      if (fsz < 0) httpd_send_resp("404 Not Found", "text/plain", "404\n", 10);
+      else if (fsz > HTTPD_MAX_FILE) httpd_send_resp("413", "text/plain", "413\n", 10);
+      else {
+        int fb = abi_heap_alloc(fsz + 16);
+        int rd = abi_fat_read(fpath, fb, fsz);
+        if (rd >= 0) httpd_send_resp("200 OK", h_ctype(fpath), fb, rd);
+        else httpd_send_resp("500", "text/plain", "500\n", 9);
+        abi_heap_free(fb);
+      }
+    }
+  } else {
+    int fi = abi_fs_find(fpath);
+    if (fi < 0) httpd_send_resp("404 Not Found", "text/plain", "404\n", 10);
+    else {
+      int fsz = abi_fs_size(fi);
+      if (fsz > HTTPD_MAX_FILE) httpd_send_resp("413", "text/plain", "413\n", 10);
+      else httpd_send_resp("200 OK", h_ctype(fpath), abi_fs_data(fi), fsz);
+    }
+  }
+  abi_heap_free(fpath); abi_heap_free(raw); abi_heap_free(dec);
+}
+
+int httpd_cmd(int arg) {
+  if (r8(arg) == 111 && r8(arg + 1) == 110) { // "on ..."
+    g_httpd_on = 1; g_httpd_root = 0;
+    if (r8(arg + 2) == 32 && r8(arg + 3) == 47 && r8(arg + 4) == 115) g_httpd_root = 1;
+    if (g_httpd_root == 1) abi_shell_print("httpd: ON /store");
+    else abi_shell_print("httpd: ON /home");
+    return 1;
+  }
+  if (r8(arg) == 111 && r8(arg + 1) == 102 && r8(arg + 2) == 102) { // "off"
+    g_httpd_on = 0;
+    abi_shell_print("httpd: OFF");
+    return 1;
+  }
+  if (g_httpd_on != 0) {
+    if (g_httpd_root == 1) abi_shell_print("httpd: ON /store");
+    else abi_shell_print("httpd: ON /home");
+  } else abi_shell_print("httpd: OFF");
+  return 1;
+}
+
 void eth_poll() {
   if (g_eth_type == 0) return;
   tcp_timer_tick();
+  httpd_poll();
   for (int burst = 0; burst < 32; burst++) {
     int f = g_eth_frame_rx; int n = eth_rx_raw(f, 1522);
     if (n == 0) return;
@@ -1106,6 +1349,38 @@ void app_draw(int x, int y, int w, int h) {}
 void app_click(int wid, int rx, int ry) {}
 void app_tick() { eth_poll(); eth_sync_info(); }
 
+int eth_sh_ping(int pa) {
+  int has_colon = 0; int has_dot = 0;
+  for (int i = 0; r8(pa + i) != 0; i++) {
+    int c = r8(pa + i);
+    if (c == 58) has_colon = 1;
+    if (c == 46) has_dot = 1;
+  }
+  if (has_colon != 0 && r8(pa) == 104 && r8(pa + 1) == 116 && r8(pa + 2) == 116 && r8(pa + 3) == 112) {
+    abi_shell_print("Usage: ping <ip|host>"); return 1;
+  }
+  int tip = eth_parse_ip(pa);
+  if (tip == 0 && g_eth_type != 0 && has_dot != 0) {
+    tip = dns_resolve(pa);
+    if (tip == 0) { abi_shell_print("ping: DNS fail"); return 1; }
+  }
+  if (tip == 0) return 0;
+  if (g_eth_type == 0) { abi_shell_print("ping: no card"); return 1; }
+  int ob = abi_heap_alloc(96);
+  for (int sq = 1; sq <= 3; sq++) {
+    int rtt = eth_ping(tip, sq); int op = 0;
+    if (rtt >= 0) {
+      op = abi_srrp_kv(ob, op, "reply seq=", sq);
+      if (rtt == 0) op = abi_srrp_app_str(ob, op, " ms=<1");
+      else op = abi_srrp_kv(ob, op, " ms=", rtt);
+    } else if (rtt == -2) op = abi_srrp_app_str(ob, op, "ping: ARP timeout");
+    else op = abi_srrp_app_str(ob, op, "ping: timeout");
+    w8(ob + op, 0); abi_shell_print(ob);
+  }
+  abi_heap_free(ob);
+  return 1;
+}
+
 int app_key(int op, int a, int b) {
   int r = 0;
   if (op == 1) eth_poll();
@@ -1157,7 +1432,7 @@ int app_key(int op, int a, int b) {
     if (g_eth_type == 0) r = 0;
     else {
       int ob = abi_heap_alloc(128); int op0 = 0;
-      if (g_eth_type == 1) op0 = abi_srrp_app_str(ob, 0, "RTL8139 "); else op0 = abi_srrp_app_str(ob, 0, "RTL8169 ");
+      int did0 = (g_eth_pci_id >>> 16) & 65535; if (did0 == 0x8139) op0 = abi_srrp_app_str(ob, 0, "RTL8139 "); else if (did0 == 0x8136) op0 = abi_srrp_app_str(ob, 0, "RTL8101E "); else if (did0 == 0x8168) op0 = abi_srrp_app_str(ob, 0, "RTL8168 "); else op0 = abi_srrp_app_str(ob, 0, "RTL8169 ");
       for (int mi = 0; mi < 6; mi++) {
         int mb = r8(g_eth_mac_buf + mi); if (mb < 16) { w8(ob + op0, 48); op0 = op0 + 1; }
         hal_itoa(mb, NUM_STR_BUF, 16); op0 = abi_srrp_app_str(ob, op0, NUM_STR_BUF);
@@ -1192,8 +1467,10 @@ int app_key(int op, int a, int b) {
     }
     abi_heap_free(ob); r = cnt;
   }
-  else if (op == 14) r = http_get_url(a, b, 16384); // HTTP GET into caller buffer
+  else if (op == 14) r = http_get_url(a, b, 131072); // HTTP GET into caller buffer
   else if (op == 15) r = g_eth_info_ptr; // Get info struct pointer
+  else if (op == 16) r = eth_sh_ping(a);
+  else if (op == 17) r = httpd_cmd(a);
   else if (op == 35) r = sock_connect(a, b);
   else if (op == 36) r = sock_send(a, r32(b), r32(b + 4));
   else if (op == 37) r = sock_recv(a, r32(b), r32(b + 4));

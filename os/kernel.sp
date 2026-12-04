@@ -188,8 +188,6 @@ int hal_audio_info(int cmd) {
 int hal_audio_write(int src_ptr, int num_frames) {
   return sys(27, src_ptr, num_frames);
 }
-int hal_pci_find_class(int cls, int sub, int idx) { return sys(29, cls, sub, idx); }
-int hal_pci_cfg_read(int hdl, int off) { return sys(30, hdl, off); }
 int hal_clip_io(int cmd, int ptr, int len) { return sys(34, cmd, ptr, len); }
 
 void set_pal_rgb(int idx, int r, int g, int b) {
@@ -313,18 +311,10 @@ void task_kill_by_win(int win_id) {
   }
 }
 
-int ipc_send(int dst_task, int msg_type, int a0, int a1) {
-  if (dst_task < 0 || dst_task >= MAX_TASKS) return -1;
-  if (task_active[dst_task] == 0) return -1;
-  task_msg_type[dst_task] = msg_type;
-  task_msg_arg0[dst_task] = a0;
-  task_msg_arg1[dst_task] = a1;
-  return 0;
-}
 
 // Single canonical version string used across boot banner, shell, About, Build Station, and /docs/README.txt
 int os_version_str() {
-  return "SpiralOS 1.9 \"Home\"";
+  return "SpiralOS 1.10 \"Capsule Corp\"";
 }
 
 int os_machine_name() {

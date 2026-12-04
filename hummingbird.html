@@ -3651,8 +3651,15 @@ class IntelHDADevice {
     this.replayAccumMs = 0;
     this.bufDurationMs = 0;
     this.pcmCapture = [];
+    this.speakerPcmCapture = [];
+    this.hpPcmCapture = [];
     this.verbLog = [];
     this.widgetState = {};
+    this.refusedVerbs = null;
+    this.gpioCount = 0x00000002;
+    this.gpioData = 0x01;
+    this.gpioMask = 0x03;
+    this.gpioDir = 0x01;
   }
   _rd32(phys) {
     if (phys + 3 >= this.pc.ramSize) return 0;
@@ -3681,6 +3688,7 @@ class IntelHDADevice {
         if (param8 === 0x08) return 0x00010001;
         if (param8 === 0x0A) return 0x00020060;
         if (param8 === 0x0B) return 0x00000001;
+        if (param8 === 0x11) return (this.gpioCount >>> 0);
       } else if (nid === 2 || nid === 9) {
         if (param8 === 0x09) return 0x0000041D;
         if (param8 === 0x0A) return 0x00020060;
@@ -3739,6 +3747,21 @@ class IntelHDADevice {
     if (!this.widgetState) this.widgetState = {};
     if (!this.widgetState[nid]) this.widgetState[nid] = {};
     const ws = this.widgetState[nid];
+    if (verb12 === 0xF07) return (ws.pinCtrl || 0) & 0xFF;
+    if (verb12 === 0xF0C) return (ws.eapd || 0) & 0xFF;
+    if (verb12 === 0xF01) return (ws.sel || 0) & 0xFF;
+    if (verb12 === 0xF15) return (this.gpioData || 0) & 0xFF;
+    if (verb12 === 0xF16) return (this.gpioMask || 0) & 0xFF;
+    if (verb12 === 0xF17) return (this.gpioDir || 0) & 0xFF;
+    if (verb12 === 0x715) { this.gpioData = param8; return 0; }
+    if (verb12 === 0x716) { this.gpioMask = param8; return 0; }
+    if (verb12 === 0x717) { this.gpioDir = param8; return 0; }
+    if (verb4 === 0xB) {
+      const isOut = (param16 & 0x8000) !== 0;
+      const isLeft = (param16 & 0x2000) !== 0;
+      if (isOut) return (isLeft ? (ws.outAmpL ?? 0x80) : (ws.outAmpR ?? 0x80)) & 0xFF;
+      return (isLeft ? (ws.inAmpL ?? 0x80) : (ws.inAmpR ?? 0x80)) & 0xFF;
+    }
     if (verb12 === 0x705) { ws.power = param8; this.verbLog.push({ nid, verb: 0x705, param: param8 }); return 0; }
     if (verb12 === 0x701) { ws.sel = param8; this.verbLog.push({ nid, verb: 0x701, param: param8 }); return 0; }
     if (verb12 === 0x706) { ws.streamCh = param8; if (nid === 2) this.codecState.dacStreamCh = param8; this.verbLog.push({ nid, verb: 0x706, param: param8 }); return 0; }
@@ -3747,6 +3770,15 @@ class IntelHDADevice {
     if (verb4 === 0x2) { ws.fmt = param16; if (nid === 2) this.codecState.dacFmt = param16; this.verbLog.push({ nid, verb: 0x2, param: param16 }); return 0; }
     if (verb4 === 0x3) {
       ws.amp = param16;
+      const v8 = param16 & 0xFF;
+      if (param16 & 0x8000) {
+        if (param16 & 0x2000) ws.outAmpL = v8;
+        if (param16 & 0x1000) ws.outAmpR = v8;
+      }
+      if (param16 & 0x4000) {
+        if (param16 & 0x2000) ws.inAmpL = v8;
+        if (param16 & 0x1000) ws.inAmpR = v8;
+      }
       if (nid === 2) { this.codecState.dacGain = param16 & 0x7F; this.codecState.dacMute = (param16 >>> 7) & 1; }
       this.verbLog.push({ nid, verb: 0x3, param: param16 });
       return 0;
@@ -3816,6 +3848,9 @@ class IntelHDADevice {
     const param16 = cmd & 0xFFFF;
     if (cad !== 0) return 0;
     this.codecState.verbsHandled++;
+    if (this.refusedVerbs && this.refusedVerbs(nid, verb12, verb4, param8, param16)) {
+      return 0;
+    }
     const prof = this.codecProfile || "default";
     if (prof === "custom" && this.customGraph) {
       return this._handleCustomGraphVerb(cad, nid, verb12, verb4, param8, param16);
@@ -3985,6 +4020,20 @@ class IntelHDADevice {
       this.sd0sts |= 0x04; // BCIS (Buffer Completion Interrupt Status)
     }
     this.bufDurationMs = Math.max(1, ((totalBytes / (Math.max(1, ch) * 2)) * 1000) / baseRate);
+    if (this.codecProfile === "laptop" && this.widgetState) {
+      const ws7 = this.widgetState[7] || {};
+      const ws8 = this.widgetState[8] || {};
+      const spkOn = ((ws7.pinCtrl || 0) & 0x40) !== 0 && ((ws7.eapd || 0) & 0x02) !== 0 &&
+                    (((ws7.outAmpL ?? 0) & 0x80) === 0 || ((ws7.outAmpR ?? 0) & 0x80) === 0);
+      const hpOn = ((ws8.pinCtrl || 0) & 0x40) !== 0 &&
+                   (((ws8.outAmpL ?? 0) & 0x80) === 0 || ((ws8.outAmpR ?? 0) & 0x80) === 0);
+      if (spkOn) {
+        for (let i = 0; i < allSamples.length && this.speakerPcmCapture.length < 262144; i++) this.speakerPcmCapture.push(allSamples[i]);
+      }
+      if (hpOn) {
+        for (let i = 0; i < allSamples.length && this.hpPcmCapture.length < 262144; i++) this.hpPcmCapture.push(allSamples[i]);
+      }
+    }
     this.dmaCount++;
     this._playWebAudio(new Int16Array(allSamples), baseRate, ch);
   }
@@ -5921,7 +5970,15 @@ class HummingbirdPC {
     return out;
   }
 
+  loadHddImage(uint8Data) {
+    this.bootDrive = 0x80;
+    this.storeDisk = uint8Data;
+    this.floppyImage = uint8Data;
+    this.reset();
+    if (this.cpu) this.cpu.setReg8(REG_EDX, 0x80);
+  }
   loadFloppyImage(uint8Data) {
+    this.bootDrive = 0x00;
     this.floppyImage = new Uint8Array(uint8Data.length);
     this.floppyImage.set(uint8Data);
     // Check if image contains KolibriOS signature
@@ -6525,7 +6582,7 @@ class HummingbirdPC {
 
       case 0x02: // Read sectors into ES:BX
       case 0x03: { // Write sectors from ES:BX
-        if (drive !== 0x00 || !this.floppyImage) {
+        if ((drive !== 0x00 && !(drive === 0x80 && this.bootDrive === 0x80)) || !this.floppyImage) {
           cpu.setReg8(REG_EAX + 4, 0x80); // Timeout / not ready
           this.setStackCF(1);
           return;
@@ -6615,7 +6672,7 @@ class HummingbirdPC {
 
       case 0x41: { // INT 13h Extensions installation check (BX=0x55AA)
         const targetImg = (drive === 0x81) ? this.disk2Image : ((drive === 0x80 && this.disk2Image === null) ? null : null);
-        if (drive === 0x81 && this.disk2Image && bx === 0x55AA) {
+        if (((drive === 0x81 && this.disk2Image) || (drive === 0x80 && (this.storeDisk || this.floppyImage))) && bx === 0x55AA) {
           cpu.setReg8(REG_EAX + 4, 0x30); // EDD 3.0
           cpu.setReg16(REG_EBX, 0xAA55);
           cpu.setReg16(REG_ECX, 0x0001);  // Fixed disk access subset
@@ -6628,14 +6685,15 @@ class HummingbirdPC {
       }
 
       case 0x48: { // INT 13h Extended Get Drive Parameters (DS:SI -> 30-byte buffer)
-        if (drive !== 0x81 || !this.disk2Image) {
+        const targetImg = (drive === 0x80) ? (this.storeDisk || this.floppyImage) : (drive === 0x81 ? this.disk2Image : null);
+        if (!targetImg) {
           cpu.setReg8(REG_EAX + 4, 0x07);
           this.setStackCF(1);
           return;
         }
         const dsBase = cpu.segBase[SEG_DS] >>> 0;
         const bufAddr = (dsBase + (esi & 0xFFFF)) >>> 0;
-        const totSec = Math.floor(this.disk2Image.length / 512);
+        const totSec = Math.floor(targetImg.length / 512);
         const dv = this.ramView;
         dv.setUint16(bufAddr + 0, 0x001A, true); // size = 26
         dv.setUint16(bufAddr + 2, 0x0002, true); // flags
@@ -6653,7 +6711,8 @@ class HummingbirdPC {
 
       case 0x42:   // INT 13h Extended Read Sectors (DS:SI -> 16-byte DAP)
       case 0x43: { // INT 13h Extended Write Sectors (DS:SI -> 16-byte DAP)
-        if (drive !== 0x81 || !this.disk2Image) {
+        const targetImg = (drive === 0x80) ? (this.storeDisk || this.floppyImage) : (drive === 0x81 ? this.disk2Image : null);
+        if (!targetImg) {
           cpu.setReg8(REG_EAX + 4, 0x80); // Not ready / no disk
           this.setStackCF(1);
           return;
@@ -6667,7 +6726,7 @@ class HummingbirdPC {
         const lbaLo = dv.getUint32(dapAddr + 8, true);
         const lbaHi = dv.getUint32(dapAddr + 12, true);
         const lba = lbaLo + lbaHi * 4294967296;
-        const totSec = Math.floor(this.disk2Image.length / 512);
+        const totSec = Math.floor(targetImg.length / 512);
         if (count === 0 || lba < 0 || (lba + count) > totSec) {
           cpu.setReg8(REG_EAX + 4, 0x04); // Sector not found
           this.setStackCF(1);
@@ -6677,10 +6736,10 @@ class HummingbirdPC {
         const byteOff = lba * 512;
         const byteLen = count * 512;
         if (ah === 0x42) {
-          this.ram.set(this.disk2Image.subarray(byteOff, byteOff + byteLen), memAddr);
+          this.ram.set(targetImg.subarray(byteOff, byteOff + byteLen), memAddr);
           this.cpu.markPhysWritten(memAddr, byteLen);
         } else {
-          this.disk2Image.set(this.ram.subarray(memAddr, memAddr + byteLen), byteOff);
+          targetImg.set(this.ram.subarray(memAddr, memAddr + byteLen), byteOff);
         }
         cpu.setReg8(REG_EAX + 4, 0x00);
         this.setStackCF(0);

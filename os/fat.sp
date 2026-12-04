@@ -11,6 +11,9 @@
 
 const PC_FAT_NO_COPY2 = 0; // Positive control mutant: skip updating FAT copy 2
 const PC_FAT_TRUNC_83 = 0; // Positive control mutant: truncate LFN to 8.3
+const PC_SHELF_WRITE_NONFAT = 0;
+const PC_STORE_ANY_0X80 = 0; // 1.10 positive control: write to non-FAT /shelf
+int g_fat_unit;
 
 const FAT_SEC_BUF  = 0x047000; // 512 B general sector I/O buffer
 const FAT_DIR_BUF  = 0x047200; // 512 B directory sector buffer
@@ -63,14 +66,17 @@ int fat_strieq(int a, int b) {
 
 int fat_read_sec(int lba, int buf) {
   if (lba < 0 || lba >= g_fat_disk_secs) { g_fat_last_err = -2; return -2; }
-  int rc = hal_disk2_read(lba, 1, buf);
+  int dlba = lba; if (g_fat_unit == 1) dlba = dlba | 0x40000000;
+  int rc = hal_disk2_read(dlba, 1, buf);
   if (rc < 0) { g_fat_last_err = -2; return -2; }
   return 0;
 }
 
 int fat_write_sec(int lba, int buf) {
+  if (g_fat_mounted == 0 && PC_SHELF_WRITE_NONFAT == 0) { g_fat_last_err = -5; return -5; }
   if (lba < 0 || lba >= g_fat_disk_secs) { g_fat_last_err = -2; return -2; }
-  int rc = hal_disk2_write(lba, 1, buf);
+  int dlba = lba; if (g_fat_unit == 1) dlba = dlba | 0x40000000;
+  int rc = hal_disk2_write(dlba, 1, buf);
   if (rc < 0) { g_fat_last_err = -2; return -2; }
   return 0;
 }
@@ -80,44 +86,49 @@ int fat_is_valid_spc(int v) {
   return 0;
 }
 
+int fat_is_fat_ptype(int pt) {
+  return pt == 1 || pt == 4 || pt == 6 || pt == 11 || pt == 12 || pt == 14;
+}
+int fat_nonfat_fail() {
+  if (PC_SHELF_WRITE_NONFAT == 1 && g_fat_unit == 0) {
+    w8(FAT_SEC_BUF, r8(FAT_SEC_BUF) ^ 1);
+    hal_disk2_write(0, 1, FAT_SEC_BUF);
+  }
+  g_fat_last_err = -5;
+  return -5;
+}
 int fat_mount() {
   g_fat_mounted = 0;
   g_fat_last_err = 0;
-  int secs = hal_disk2_info(0);
-  if (secs <= 0) {
-    g_fat_disk_secs = 0;
-    g_fat_last_err = -1;
-    return -1;
-  }
+  int icmd = 0; if (g_fat_unit == 1) icmd = 0x40000000;
+  int secs = hal_disk2_info(icmd);
+  if (secs <= 0) { g_fat_disk_secs = 0; g_fat_last_err = -1; return -1; }
   g_fat_disk_secs = secs;
   if (fat_read_sec(0, FAT_SEC_BUF) < 0) return -2;
-  if (r8(FAT_SEC_BUF + 510) != 0x55 || r8(FAT_SEC_BUF + 511) != 0xAA) {
-    g_fat_last_err = -2;
-    return -2;
-  }
+  if (r8(FAT_SEC_BUF + 510) != 0x55 || r8(FAT_SEC_BUF + 511) != 0xAA) return fat_nonfat_fail();
 
+  int b = FAT_SEC_BUF;
   g_fat_part_lba = 0;
-  int bps0 = r16(FAT_SEC_BUF + 11);
-  int spc0 = r8(FAT_SEC_BUF + 13);
-  int nf0  = r8(FAT_SEC_BUF + 16);
-  int b0   = r8(FAT_SEC_BUF + 0);
-  if (bps0 != 512 || fat_is_valid_spc(spc0) == 0 || nf0 < 1 || nf0 > 2 || (b0 != 0xEB && b0 != 0xE9)) {
-    // Check MBR partition table (4 entries at 446..509) for first non-zero FAT partition
-    int found_part = 0;
-    for (int pi = 0; pi < 4; pi++) {
-      int poff = FAT_SEC_BUF + 446 + pi * 16;
-      int ptype = r8(poff + 4);
-      int plba  = r32(poff + 8);
-      if (ptype != 0 && plba > 0 && plba < secs) {
-        g_fat_part_lba = plba;
-        found_part = 1;
-        break;
-      }
+  if (g_fat_unit == 1) {
+    if (PC_STORE_ANY_0X80 == 0) {
+      if (hal_disk2_info(0x40000001) < 0x80) return fat_nonfat_fail();
+      if (r32(b) != 0x53903CEB || r32(b + 4) != 0x41524950 || r8(b + 446) != 0x80 || r8(b + 450) != 1 || r32(b + 454) != 0 || r32(b + 458) != 2880) return fat_nonfat_fail();
+      for (int z = 478; z < 510; z = z + 4) { if (r32(b + z) != 0) return fat_nonfat_fail(); }
     }
-    if (found_part == 0) { g_fat_last_err = -2; return -2; }
-    if (fat_read_sec(g_fat_part_lba, FAT_SEC_BUF) < 0) return -2;
-    if (r8(FAT_SEC_BUF + 510) != 0x55 || r8(FAT_SEC_BUF + 511) != 0xAA) {
-      g_fat_last_err = -2; return -2;
+    int pl2 = r32(b + 470); int pc2 = r32(b + 474);
+    if (r8(b + 466) != 12 || pl2 != 2880 || pc2 <= 0 || pl2 + pc2 > secs) { g_fat_last_err = -1; return -1; }
+    g_fat_part_lba = pl2;
+    if (fat_read_sec(pl2, b) < 0) return -2;
+    if (r16(b + 510) != 0xAA55) return fat_nonfat_fail();
+    if (PC_STORE_ANY_0X80 == 0 && (r32(b + 3) != 0x52495053 || r32(b + 7) != 0x534F4C41)) return fat_nonfat_fail();
+  } else {
+    int b0 = r8(b);
+    if (r16(b + 11) != 512 || fat_is_valid_spc(r8(b + 13)) == 0 || r8(b + 16) < 1 || r8(b + 16) > 2 || (b0 != 0xEB && b0 != 0xE9)) {
+      int plba = r32(b + 454);
+      if (fat_is_fat_ptype(r8(b + 450)) == 0 || plba <= 0 || plba >= secs) return fat_nonfat_fail();
+      g_fat_part_lba = plba;
+      if (fat_read_sec(plba, b) < 0) return -2;
+      if (r16(b + 510) != 0xAA55) return fat_nonfat_fail();
     }
   }
 
@@ -136,10 +147,7 @@ int fat_mount() {
   int fat_sz = fsz16;
   if (fat_sz == 0) fat_sz = fsz32;
 
-  if (bps != 512 || fat_is_valid_spc(spc) == 0 || rsvd < 1 || nfats < 1 || nfats > 2 || fat_sz <= 0 || tot_sec <= 0) {
-    g_fat_last_err = -2;
-    return -2;
-  }
+  if (bps != 512 || fat_is_valid_spc(spc) == 0 || rsvd < 1 || nfats < 1 || nfats > 2 || fat_sz <= 0 || tot_sec <= 0) return fat_nonfat_fail();
   if (g_fat_part_lba + tot_sec > secs) {
     g_fat_last_err = -2;
     return -2;
@@ -162,23 +170,23 @@ int fat_mount() {
   g_fat_data_lba  = g_fat_part_lba + data_off;
   g_fat_max_clus  = data_clus + 1;
 
-  if (data_clus < 4085) {
-    g_fat_type = 12;
-    g_fat_root_clus = 0;
-  } else if (data_clus < 65525) {
-    g_fat_type = 16;
-    g_fat_root_clus = 0;
-  } else {
-    g_fat_type = 32;
-    g_fat_root_clus = r32(FAT_SEC_BUF + 44);
-    if (g_fat_root_clus < 2) g_fat_root_clus = 2;
-  }
+  if (root_ent == 0 && fsz16 == 0 && fsz32 > 0) {
+    g_fat_type = 32; g_fat_root_clus = r32(FAT_SEC_BUF + 44); if (g_fat_root_clus < 2) g_fat_root_clus = 2;
+  } else if (data_clus < 4085) { g_fat_type = 12; g_fat_root_clus = 0; }
+  else if (data_clus < 65525) { g_fat_type = 16; g_fat_root_clus = 0; }
+  else { g_fat_type = 32; g_fat_root_clus = r32(FAT_SEC_BUF + 44); if (g_fat_root_clus < 2) g_fat_root_clus = 2; }
   g_fat_mounted = 1;
   return 0;
 }
 
+void fat_select_path(int path_str) {
+  int want = 0;
+  if (match_prefix(path_str, "/store/") || hal_strcmp(path_str, "/store")) want = 1;
+  if (want != g_fat_unit) { g_fat_unit = want; g_fat_mounted = 0; }
+}
 int fat_ensure_mounted() {
-  int secs = hal_disk2_info(0);
+  int icmd = 0; if (g_fat_unit == 1) icmd = 0x40000000;
+  int secs = hal_disk2_info(icmd);
   if (secs <= 0) {
     g_fat_mounted = 0;
     g_fat_disk_secs = 0;
@@ -463,6 +471,8 @@ int fat_find_in_dir(int dir_clus, int name_ptr) {
 // Strip optional "/shelf" prefix and walk components.
 // Returns 0 on exact match (sets g_fe_*), -3 if not found, -2 on error.
 int fat_strip_prefix(int path_str) {
+  if (match_prefix(path_str, "/store/")) return path_str + 7;
+  if (hal_strcmp(path_str, "/store")) return path_str + 6;
   if (match_prefix(path_str, "/shelf/")) return path_str + 7;
   if (hal_strcmp(path_str, "/shelf")) return path_str + 6;
   if (r8(path_str) == 47) return path_str + 1;
@@ -470,6 +480,7 @@ int fat_strip_prefix(int path_str) {
 }
 
 int fat_resolve_path(int path_str) {
+  fat_select_path(path_str);
   if (fat_ensure_mounted() < 0) return g_fat_last_err;
   int p = fat_strip_prefix(path_str);
   int cur_dir = g_fat_root_clus;
@@ -502,6 +513,7 @@ int fat_resolve_path(int path_str) {
 // Resolve parent directory and copy final basename into `out_base`.
 // Returns parent_clus (>=0) or < 0 on error.
 int fat_resolve_parent(int path_str, int out_base) {
+  fat_select_path(path_str);
   if (fat_ensure_mounted() < 0) return g_fat_last_err;
   int p = fat_strip_prefix(path_str);
   int cur_dir = g_fat_root_clus;

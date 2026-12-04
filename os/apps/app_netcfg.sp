@@ -21,7 +21,7 @@ const NET_ST_HTTP_FAIL    = 8;
 
 int g_mode;      // 0=DHCP, 1=Static, 2=Direct
 int g_field;     // 0=IP, 1=GW, 2=DNS, 3=TestURL
-int g_f_ip; int g_f_gw; int g_f_dns; int g_f_url;
+int g_f_ip; int g_f_mask; int g_f_gw; int g_f_dns; int g_f_url; int g_sub_err;
 int g_state;     // NET_ST_*
 int g_step_done; // 0..6
 int g_tmp;
@@ -53,12 +53,33 @@ int nc_state_msg(int st) {
   return "HTTP fetch failed.";
 }
 
+int nc_parse_ip(int s) {
+  int v = 0; int part = 0; int dots = 0; int d = 0;
+  for (int i = 0; r8(s + i) != 0; i++) {
+    int c = r8(s + i);
+    if (c >= 48 && c <= 57) { part = part * 10 + c - 48; d = 1; }
+    else if (c == 46 && d != 0 && part <= 255) { v = (v << 8) | part; part = 0; d = 0; dots = dots + 1; }
+    else return 0;
+  }
+  if (dots != 3 || d == 0 || part > 255) return 0;
+  return (v << 8) | part;
+}
 void nc_save_conf() {
+  g_sub_err = 0;
+  if (g_mode != 0) {
+    int ip = nc_parse_ip(g_f_ip); int mk = nc_parse_ip(g_f_mask); int gw = nc_parse_ip(g_f_gw);
+    if (mk == 0) mk = 0xFFFFFF00;
+    if (ip != 0 && gw != 0 && ((ip & mk) != (gw & mk))) {
+      g_sub_err = 1;
+      abi_shell_print("Net: GW not in IP/Mask subnet");
+      return;
+    }
+  }
   int p = 0;
   if (g_mode == 0) p = abi_srrp_app_str(g_tmp, p, "mode=dhcp\n");
   else p = abi_srrp_app_str(g_tmp, p, "mode=static\n");
   p = abi_srrp_app_str(g_tmp, p, "ip="); p = abi_srrp_app_str(g_tmp, p, g_f_ip); w8(g_tmp + p, 10); p = p + 1;
-  p = abi_srrp_app_str(g_tmp, p, "mask=255.255.255.0\n");
+  p = abi_srrp_app_str(g_tmp, p, "mask="); p = abi_srrp_app_str(g_tmp, p, g_f_mask); w8(g_tmp + p, 10); p = p + 1;
   p = abi_srrp_app_str(g_tmp, p, "gw="); p = abi_srrp_app_str(g_tmp, p, g_f_gw); w8(g_tmp + p, 10); p = p + 1;
   p = abi_srrp_app_str(g_tmp, p, "dns="); p = abi_srrp_app_str(g_tmp, p, g_f_dns); w8(g_tmp + p, 10); p = p + 1;
   abi_fs_write("/etc/net.conf", g_tmp, p);
@@ -138,8 +159,11 @@ void app_draw(int x, int y, int w, int h) {
 
   // Line 1: Card + PCI ID + Link/Speed
   int p = 0;
-  if (et == 1) p = abi_srrp_app_str(g_tmp, 0, "RTL8139 ");
-  else if (et == 2) p = abi_srrp_app_str(g_tmp, 0, "RTL8101E ");
+  int did = (pid >>> 16) & 65535;
+  if (et != 0 && did == 0x8139) p = abi_srrp_app_str(g_tmp, 0, "RTL8139 ");
+  else if (et != 0 && did == 0x8136) p = abi_srrp_app_str(g_tmp, 0, "RTL8101E ");
+  else if (et != 0 && did == 0x8168) p = abi_srrp_app_str(g_tmp, 0, "RTL8168 ");
+  else if (et != 0) p = abi_srrp_app_str(g_tmp, 0, "RTL8169 ");
   else p = abi_srrp_app_str(g_tmp, 0, "No Eth ");
   if (et != 0) {
     hal_itoa(pid & 65535, NUM_STR_BUF, 16); p = abi_srrp_app_str(g_tmp, p, NUM_STR_BUF); w8(g_tmp + p, 58); p = p + 1;
@@ -218,6 +242,7 @@ void app_key(int ascii, int vk, int mods) {
   if (g_field == 1) buf = g_f_gw;
   else if (g_field == 2) buf = g_f_dns;
   else if (g_field == 3) { buf = g_f_url; ml = 88; }
+  else if (g_field == 4) { buf = g_f_mask; ml = 15; }
   int l = hal_strlen(buf);
   if (vk == 8 || ascii == 8) { if (l > 0) w8(buf + l - 1, 0); return; }
   if (vk == 13 || ascii == 13) { nc_save_conf(); return; }

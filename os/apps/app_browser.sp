@@ -18,7 +18,7 @@ const PC_VANTA_NO_P_CLOSE = 0;
 const PC_VANTA_SHORTHAND_FIRST = 0;
 const PC_VANTA_UA_DROP = 0;
 
-const MAX_PB=16384;
+const MAX_PB=131072;
 const MAX_DN=256;
 const MAX_DD=32;
 const MAX_LM=1000;
@@ -161,11 +161,20 @@ int d_ent(int src,int len,int dst) {
   int di=0; int i=0;
   while (i < len) {
     int c=r8(src+i);
+    if (c == 0xC2 && i + 1 < len && r8(src + i + 1) == 0xA0) { w8(dst + di, 32); di = di + 1; i = i + 2; continue; }
+    if (c == 0xE2 && i + 2 < len && r8(src + i + 1) == 0x80) {
+      int b2 = r8(src + i + 2);
+      if (b2 == 0x98 || b2 == 0x99) { w8(dst + di, 39); di = di + 1; i = i + 3; continue; }
+      if (b2 == 0x9C || b2 == 0x9D) { w8(dst + di, 34); di = di + 1; i = i + 3; continue; }
+      if (b2 == 0x93) { w8(dst + di, 45); di = di + 1; i = i + 3; continue; }
+      if (b2 == 0x94) { w8(dst + di, 45); w8(dst + di + 1, 45); di = di + 2; i = i + 3; continue; }
+      if (b2 == 0xA6) { w8(dst + di, 46); w8(dst + di + 1, 46); w8(dst + di + 2, 46); di = di + 3; i = i + 3; continue; }
+    }
     if (c == 38) { // '&'
       int j=i+1;
       while (j < len&&j-i < 10&&r8(src+j)!=59&&r8(src+j)!=38&&!vl_sp(r8(src+j))) j=j+1;
       if (j < len&&r8(src+j)==59) {
-        int outc=-1;
+        int outc=-1; int rep=0;
         if (r8(src + i + 1) == 35) { // numeric
           int k=i+2; int v=0;
           if (k < j&&(r8(src+k)==120||r8(src+k)==88)) {
@@ -174,7 +183,14 @@ int d_ent(int src,int len,int dst) {
           } else {
             while (k < j&&vl_dg(r8(src+k))) { v=v * 10+r8(src+k)-48; k=k+1; }
           }
-          if (v > 0&&v < 127) outc=v; else outc=32;
+          if (v > 0 && v < 127) outc = v;
+          else if (v == 160) outc = 32;
+          else if (v == 8216 || v == 8217) outc = 39;
+          else if (v == 8220 || v == 8221) outc = 34;
+          else if (v == 8211) outc = 45;
+          else if (v == 8212) { outc = 45; rep = 2; }
+          else if (v == 8230) { outc = 46; rep = 3; }
+          else outc = 32;
         } else {
           int el=j-(i+1);
           hal_memcpy(g_tmp,src+i+1,el); w8(g_tmp+el,0);
@@ -182,10 +198,18 @@ int d_ent(int src,int len,int dst) {
           else if (vl_eq(g_tmp, "lt")) outc = 60;
           else if (vl_eq(g_tmp, "gt")) outc = 62;
           else if (vl_eq(g_tmp, "quot")) outc = 34;
-          else if (vl_eq(g_tmp, "apos")) outc = 39;
+          else if (vl_eq(g_tmp, "apos") || vl_eq(g_tmp, "rsquo") || vl_eq(g_tmp, "lsquo")) outc = 39;
+          else if (vl_eq(g_tmp, "ldquo") || vl_eq(g_tmp, "rdquo")) outc = 34;
+          else if (vl_eq(g_tmp, "ndash")) outc = 45;
+          else if (vl_eq(g_tmp, "mdash")) { outc = 45; rep = 2; }
+          else if (vl_eq(g_tmp, "hellip")) { outc = 46; rep = 3; }
           else if (vl_eq(g_tmp, "nbsp")) outc = 32;
         }
-        if (outc>=0) { w8(dst+di,outc); di=di+1; i=j+1; continue; }
+        if (outc>=0) {
+          if (rep == 0) rep = 1;
+          for (int r = 0; r < rep; r++) { w8(dst + di, outc); di = di + 1; }
+          i=j+1; continue;
+        }
       }
     }
     w8(dst+di,c); di=di+1; i=i+1;
@@ -501,7 +525,17 @@ void apply_decl(int ni,int prop,int val,int base_fs) {
     if (vl_eq_ci(val, "center")) w32(st2 + 8, 1);
     else if (vl_eq_ci(val, "right")) w32(st2 + 8, 2);
     else w32(st2+8,0);
-  } else if (vl_eq_ci(prop, "line-height")) w32(st2 + 12, parse_px(val, base_fs));
+  } else if (vl_eq_ci(prop, "line-height")) {
+    if (vl_eq_ci(val, "normal")) w32(st2 + 12, 0);
+    else {
+      int p = val; while (vl_sp(r8(p))) p = p + 1;
+      int v = 0; while (vl_dg(r8(p))) { v = v * 10 + r8(p) - 48; p = p + 1; }
+      int fr = 0; int fd = 1;
+      if (r8(p) == 46) { p = p + 1; while (vl_dg(r8(p)) && fd < 100) { fr = fr * 10 + r8(p) - 48; fd = fd * 10; p = p + 1; } }
+      if (vl_lo(r8(p)) == 112) w32(st2 + 12, v);
+      else w32(st2 + 12, v * base_fs + (fr * base_fs) / fd);
+    }
+  }
   else if (vl_eq_ci(prop, "text-decoration")) { if (vl_eq_ci(val, "underline")) w32(st2 + 16, 1); else w32(st2 + 16, 0); }
   else if (vl_eq_ci(prop, "white-space")) { if (vl_eq_ci(val, "pre")) w32(st2 + 20, 1); else w32(st2 + 20, 0); }
   else if (vl_eq_ci(prop, "list-style-type")) {
@@ -726,6 +760,7 @@ void compute_all_styles() {
 // Normal Flow Layout Engine (BFC / IFC, Bitmap Font Metrics, Time Limit)
 // ============================================================================
 int g_lay_t0;
+int g_inl_on; int g_inl_x; int g_inl_y; int g_inl_lh;
 int lay_add_box(int ni,int bx,int by,int bw,int bh,int is_ln,int toff,int tlen) {
   if (g_bcnt>=MAX_BOXES) return-1;
   int id=g_bcnt; g_bcnt=g_bcnt+1;
@@ -747,45 +782,86 @@ int layout_node(int ni,int cx,int cy,int cw,int list_idx) {
   int fs=r32(st2+0);
   int lh=r32(st2+12); if (lh<=0) { lh=10; if (fs>=16) lh=16; }
 
-  if (nt == 2) { // Text node: wrap into lines at spaces
+  if (nt == 2) { // Text node: share current inline line box, wrapping words at cx+cw
     int toff=r32(n+24); int tlen=r32(n+28); int txt=sp_ptr(toff);
     int pre=r32(st2+20);
-    int maxc=cw / 8; if (maxc < 1) maxc=1;
-    int i=0; int y=cy;
-    while (i < tlen&&g_bcnt < MAX_BOXES) {
-      if (pre==0) { while (i < tlen&&vl_sp(r8(txt+i))) i=i+1; }
-      if (i>=tlen) break;
-      int ls=i; int last_sp=-1; int col=0;
-      while (i < tlen&&col < maxc) {
-        int ch=r8(txt+i);
-        if (ch==10&&pre!=0) break;
-        if (vl_sp(ch)) last_sp=i;
-        i=i+1; col=col+1;
+    int i=0;
+    int lx = cx; int ly = cy;
+    if (g_inl_on != 0) { lx = g_inl_x; ly = g_inl_y; }
+    while (i < tlen && g_bcnt < MAX_BOXES) {
+      int had_sp = 0;
+      if (pre == 0) { while (i < tlen && vl_sp(r8(txt + i))) { had_sp = 1; i = i + 1; } }
+      if (i >= tlen) {
+        if (had_sp != 0 && g_inl_on != 0 && lx > cx) { lx = lx + 8; g_inl_x = lx; }
+        break;
       }
-      int le=i;
-      if (i < tlen&&pre==0&&r8(txt+i)!=10&&last_sp > ls) { le=last_sp; i=last_sp+1; }
-      else if (i < tlen&&r8(txt+i)==10) i=i+1;
-      int ll=le-ls;
+      if (had_sp != 0 && g_inl_on != 0 && lx > cx) lx = lx + 8;
+      int avail = (cx + cw - lx) / 8;
+      if (avail < 1) {
+        if (g_inl_lh <= 0) g_inl_lh = lh;
+        ly = ly + g_inl_lh;
+        lx = cx; avail = cw / 8; if (avail < 1) avail = 1;
+        g_inl_lh = lh;
+      }
+      int ls = i; int last_sp = -1; int col = 0;
+      while (i < tlen && col < avail) {
+        int ch = r8(txt + i);
+        if (ch == 10 && pre != 0) break;
+        if (vl_sp(ch)) last_sp = i;
+        i = i + 1; col = col + 1;
+      }
+      int le = i;
+      if (i < tlen && pre == 0 && r8(txt + i) != 10 && last_sp > ls) { le = last_sp; i = last_sp + 1; }
+      else if (i < tlen && pre == 0 && r8(txt + i) != 10 && lx > cx) {
+        if (g_inl_lh <= 0) g_inl_lh = lh;
+        ly = ly + g_inl_lh;
+        lx = cx; i = ls; g_inl_lh = lh;
+        continue;
+      } else if (i < tlen && r8(txt + i) == 10) i = i + 1;
+      int ll = le - ls;
       if (ll > 0) {
-        int lx=cx;
-        int ta=r32(st2+8);
-        if (ta==1&&ll * 8 < cw) lx=cx+(cw-ll * 8) / 2;
-        else if (ta==2&&ll * 8 < cw) lx=cx+(cw-ll * 8);
-        lay_add_box(ni,lx,y,ll * 8,lh,1,toff+ls,ll);
-        y=y+lh;
+        int dx = lx;
+        int ta = r32(st2 + 8);
+        if (g_inl_on == 0 && ta == 1 && ll * 8 < cw) dx = cx + (cw - ll * 8) / 2;
+        else if (g_inl_on == 0 && ta == 2 && ll * 8 < cw) dx = cx + (cw - ll * 8);
+        lay_add_box(ni, dx, ly, ll * 8, lh, 1, toff + ls, ll);
+        lx = dx + ll * 8;
+        if (i < tlen && pre == 0 && le == last_sp) lx = lx + 8;
+        g_inl_on = 1; g_inl_x = lx; g_inl_y = ly;
+        if (lh > g_inl_lh) g_inl_lh = lh;
+        if (i < tlen) { ly = ly + g_inl_lh; lx = cx; g_inl_x = lx; g_inl_y = ly; g_inl_lh = lh; }
       }
     }
-    return y;
+    if (g_inl_on != 0) return g_inl_y + g_inl_lh;
+    return ly;
   }
 
   int tag=sp_ptr(r32(n+20));
-  if (vl_eq(tag, "br")) return cy + lh;
+  if (vl_eq(tag, "br")) {
+    int ny = cy + lh;
+    if (g_inl_on != 0) { ny = g_inl_y + g_inl_lh; g_inl_on = 0; }
+    return ny;
+  }
   if (vl_eq(tag, "img")) {
+    if (g_inl_on != 0) { cy = g_inl_y + g_inl_lh; g_inl_on = 0; }
     int iw=r32(st+44); if (iw<=0) iw=48;
     int ih=r32(st+48); if (ih<=0) ih=24;
     lay_add_box(ni,cx,cy,iw,ih,2,r32(n+52),hal_strlen(sp_ptr(r32(n+52))));
     return cy+ih+2;
   }
+
+  if (r32(st + 0) == 2) {
+    int ch = r32(n + 8);
+    int iy = cy;
+    while (ch >= 0) {
+      iy = layout_node(ch, cx, iy, cw, list_idx);
+      ch = r32(g_nodes + ch * N_SZ + 16);
+    }
+    if (g_inl_on != 0) return g_inl_y + g_inl_lh;
+    return iy;
+  }
+
+  if (g_inl_on != 0) { cy = g_inl_y + g_inl_lh; g_inl_on = 0; g_inl_lh = 0; }
 
   int mt=r32(st+4); int mr=r32(st+8); int mb=r32(st+12); int ml=r32(st+16);
   int pt=r32(st+20); int pr=r32(st+24); int pb=r32(st+28); int pl=r32(st+32);
@@ -806,11 +882,13 @@ int layout_node(int ni,int cx,int cy,int cw,int list_idx) {
     ix=ix+12; iw=iw-12;
   }
   int ch=r32(n+8); int li_n=1;
+  g_inl_on = 0; g_inl_lh = 0;
   while (ch>=0) {
     iy=layout_node(ch,ix,iy,iw,li_n);
     if (r32(g_sty+ch * S_SZ+0)==4) li_n=li_n+1;
     ch=r32(g_nodes+ch * N_SZ+16);
   }
+  if (g_inl_on != 0) { iy = g_inl_y + g_inl_lh; g_inl_on = 0; g_inl_lh = 0; }
   int bh=(iy+pb+bw)-by;
   if (r32(st+48) > bh) bh=r32(st+48);
   if (vl_eq(tag, "hr") && bh < 2) bh = 2;
@@ -819,7 +897,7 @@ int layout_node(int ni,int cx,int cy,int cw,int list_idx) {
 }
 
 void run_layout(int vp_w) {
-  g_bcnt=0;
+  g_bcnt=0; g_inl_on=0; g_inl_lh=0;
   compute_all_styles();
   g_lay_t0=hal_time();
   g_doc_h=layout_node(3,4,4,vp_w-8,1);
@@ -952,14 +1030,20 @@ void app_draw(int x,int y,int w,int h) {
       int b=g_boxes+i * B_SZ;
       int ni=r32(b+0); int bx=vx+r32(b+4); int by=vy+r32(b+8)-g_scroll_y;
       int bw=r32(b+12); int bh=r32(b+16); int kind=r32(b+20);
-      if (by+bh < vy||by>=vy+vh) continue;
+      if (by+bh <= vy||by>=vy+vh) continue;
       int st=g_sty+ni * S_SZ; int st2=g_sty2+ni * S2_SZ;
       if (kind==0) {
+        int cy0 = by; if (cy0 < vy) cy0 = vy;
+        int cy1 = by + bh; if (cy1 > vy + vh) cy1 = vy + vh;
+        int ch0 = cy1 - cy0;
         int bg=rgb24_to_pal(r32(st+60));
-        if (bg>=0&&bh > 0) hal_rect(bx,by,bw,bh,bg);
-        if (r32(st+36) > 0&&bh > 0) {
+        if (bg>=0 && ch0 > 0) hal_rect(bx,cy0,bw,ch0,bg);
+        if (r32(st+36) > 0 && ch0 > 0) {
           int bc=rgb24_to_pal(r32(st+40)); if (bc < 0) bc=7;
-          vl_box_bdr(bx,by,bw,bh,bc);
+          if (by >= vy) hal_rect(bx, by, bw, 1, bc);
+          if (by + bh <= vy + vh) hal_rect(bx, by + bh - 1, bw, 1, bc);
+          hal_rect(bx, cy0, 1, ch0, bc);
+          hal_rect(bx + bw - 1, cy0, 1, ch0, bc);
         }
       } else if (kind==2) {
         int soff=r32(g_nodes+ni * N_SZ+48);
@@ -991,7 +1075,7 @@ void app_draw(int x,int y,int w,int h) {
           if (r8(al)!=0) gui_str_clip(bx+2,by+2,al,bw / 8,14,-1);
           else gui_str_clip(bx + 2, by + 2, "[img]", 5, 7, -1);
         }
-      } else {
+      } else if (by >= vy && by + 8 <= vy + vh) {
         int fc=r32(st+56); int fg=15; if (fc!=0||r32(st+60)>=0) { fg=rgb24_to_pal(fc); if (fg < 0) fg=15; }
         int toff=r32(b+24); int tlen=r32(b+28);
         if (tlen > 60) tlen=60;

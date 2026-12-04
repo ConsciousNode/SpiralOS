@@ -190,16 +190,7 @@ void gui_draw_wallpaper() {
   }
 }
 
-void gui_draw_icon(int x, int y, int icon_id, int label_str) {
-  // 18x16 stylized alternate-80s cartridge/glyph badge
-  gui_bevel_rect(x + 7, y, 18, 15, thm_btn_face, thm_btn_hi, thm_btn_sh);
-  hal_rect(x + 9, y + 2, 14, 3, thm_title_active);
-  hal_rect(x + 10, y + 7, 12, 5, thm_accent);
-  hal_char(x + 12, y + 4, 65 + (icon_id % 26), 15, -1);
-  int slen = hal_strlen(label_str);
-  int lx = x + 16 - (slen * 4);
-  hal_str(lx, y + 17, label_str, thm_taskbar_fg, thm_taskbar_bg);
-}
+
 
 void gui_draw_cursor(int mx, int my) {
   // Distinctive SpiralOS cross-chevron pointer

@@ -78,7 +78,9 @@ int fs_nth_index(int n) {
   return -1;
 }
 
+void fs_bump_gen() { w32(0x047D50, r32(0x047D50) + 1); }
 int fs_write(int path_str, int src_ptr, int len) {
+  fs_bump_gen();
   int idx = fs_find(path_str);
   if (idx < 0) {
     for (int i = 0; i < FS_MAX_ENTRIES; i++) {
@@ -102,10 +104,20 @@ int fs_write(int path_str, int src_ptr, int len) {
     if (next_free < SPFS_HOLE_HI && next_free + need > SPFS_HOLE_LO) {
       next_free = SPFS_HOLE_HI;
     }
-    if (next_free + need > SPFS_SIZE) return -2;
-    rel_off = next_free;
-    cap = need;
-    w32(VMRAM_SPFS_BASE + 0x0C, next_free + need);
+    if (next_free + need > SPFS_SIZE) {
+      int ridx = -1;
+      for (int j = 0; j < FS_MAX_ENTRIES; j++) {
+        if (fs_entry_flags(j) == 0 && fs_entry_cap(j) >= len + 1 && r32(fs_entry_ptr(j) + 0x2C) >= 0x2000) { ridx = j; break; }
+      }
+      if (ridx < 0) return -2;
+      int re = fs_entry_ptr(ridx);
+      rel_off = r32(re + 0x2C); cap = r32(re + 0x34);
+      w32(re + 0x2C, 0); w32(re + 0x34, 0);
+    } else {
+      rel_off = next_free;
+      cap = need;
+      w32(VMRAM_SPFS_BASE + 0x0C, next_free + need);
+    }
   }
 
   if (e != path_str) {
@@ -136,6 +148,7 @@ int fs_write(int path_str, int src_ptr, int len) {
 }
 
 int fs_delete(int path_str) {
+  fs_bump_gen();
   int idx = fs_find(path_str);
   if (idx < 0) return -1;
   int e = fs_entry_ptr(idx);

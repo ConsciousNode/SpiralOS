@@ -86,9 +86,9 @@ void gm_scan() {
     int fi = abi_fs_nth(i);
     if (fi < 0) continue;
     int p = abi_fs_entry_ptr(fi);
-    if (gm_eq(p, "/apps/snake.spir") == 1)          gm_add(1, 10, "Snake", p);
-    else if (gm_eq(p, "/apps/blocks.spir") == 1)    gm_add(1, 11, "Blocks", p);
-    else if (gm_eq(p, "/apps/solitaire.spir") == 1) gm_add(1, 18, "Solitaire", p);
+    if (gm_eq(p, "/src/app_snake.sp") == 1)          gm_add(1, 10, "Snake", "/apps/snake.spir");
+    else if (gm_eq(p, "/src/app_blocks.sp") == 1)    gm_add(1, 11, "Blocks", "/apps/blocks.spir");
+    else if (gm_eq(p, "/src/app_solitaire.sp") == 1) gm_add(1, 18, "Solitaire", "/apps/solitaire.spir");
     else if (gm_is_story(p) == 1) {
       int bn = gm_basename(p);
       gm_add(2, 20, bn, p);

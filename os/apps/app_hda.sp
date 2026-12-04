@@ -25,6 +25,8 @@ const PC_HDA_NO_RINTFL   = 0;
 const PC_HDA_NO_RANGE    = 0;
 const PC_HDA_NO_EAPD     = 0;
 const PC_HDA_FIRST_PIN   = 0;
+const PC_HDAINFO_FAKE    = 0;
+const PC_HDA_BDL_OFF4K  = 0;
 
 const MAX_WIDGETS = 64;
 const W_STRIDE    = 128;
@@ -47,10 +49,12 @@ int g_hda_path; int g_hda_plen;
 int g_hda_hp_pin; int g_hda_hp_path; int g_hda_hp_plen; int g_hda_hp_plugged;
 int g_hda_spk_pin; int g_hda_spk_path; int g_hda_spk_plen;
 int g_hda_eapd_on; int g_hda_rate; int g_hda_stage;
-int g_hda_vol; int g_hda_muted; int g_hda_last_js_ms;
+int g_hda_vol; int g_hda_muted; int g_hda_last_js_ms; int g_hda_underruns; int g_hda_last_lpib; int g_hda_verb_acked; int g_hda_afg_rst;
+int g_pg_buf; int g_pg_len; int g_pg_pos;
 int g_hda_bfs_q; int g_hda_bfs_vis; int g_hda_bfs_par;
 
 int hda_verb(int cad, int nid, int verb, int param) {
+  g_hda_verb_acked = 0;
   int cmd = ((cad & 15) << 28) | ((nid & 127) << 20);
   if (verb < 16) cmd = cmd | ((verb & 15) << 16) | (param & 65535);
   else cmd = cmd | ((verb & 0xFFF) << 8) | (param & 255);
@@ -65,6 +69,7 @@ int hda_verb(int cad, int nid, int verb, int param) {
       g_hda_rirbrp = (g_hda_rirbrp + 1) & g_hda_rirb_mask;
       int resp = r32(g_hda_rirb + g_hda_rirbrp * 8);
       if (PC_HDA_NO_RINTFL == 0) sys(33, 9, g_hda_mmio + 0x5D, 5);
+      g_hda_verb_acked = 1;
       return resp;
     }
   }
@@ -270,10 +275,12 @@ void hda_apply_vol(int vol_pct, int muted) {
   if (g_hda_active == 0) return;
   if (g_hda_hp_pin != 0 && g_hda_spk_pin != 0) {
     if (g_hda_hp_plugged != 0) {
+      // Mute speaker ONLY when jack sense reports headphones plugged in
       hda_program_path(g_hda_spk_path, g_hda_spk_plen, 0, 1, 0);
       hda_program_path(g_hda_hp_path, g_hda_hp_plen, vol_pct, muted, 1);
     } else {
-      hda_program_path(g_hda_hp_path, g_hda_hp_plen, 0, 1, 0);
+      // Drive every connected output pin (speaker AND headphone, EAPD on each that has it)
+      hda_program_path(g_hda_hp_path, g_hda_hp_plen, vol_pct, muted, 1);
       hda_program_path(g_hda_spk_path, g_hda_spk_plen, vol_pct, muted, 1);
     }
   } else {
@@ -282,6 +289,10 @@ void hda_apply_vol(int vol_pct, int muted) {
 }
 
 void hda_poll_jack_sense() {
+  if (g_hda_active != 0 && g_hda_sd0 != 0) {
+    int sts = sys(33, 6, g_hda_sd0 + 0x03, 0);
+    if ((sts & 8) != 0) { g_hda_underruns = g_hda_underruns + 1; sys(33, 9, g_hda_sd0 + 0x03, 8); }
+  }
   if (g_hda_active == 0 || g_hda_hp_pin == 0 || g_hda_spk_pin == 0) return;
   int now = hal_time();
   if (now - g_hda_last_js_ms < 250) return;
@@ -400,6 +411,12 @@ void hda_init() {
       if (fgt != 1) continue; // Only Audio Function Group
       g_hda_afg_nid = fgnid;
       hda_verb(cad, fgnid, 0x705, 0); // AFG power D0
+      hda_verb(cad, fgnid, 0x7FF, 0);
+
+      g_hda_afg_rst = g_hda_verb_acked;
+
+      for (int rt = 0; rt < 500; rt++) {}
+
       hda_enum_widgets(cad, fgnid);
 
       // Select best output pin, plus speaker & HP pins for jack sense
@@ -548,6 +565,93 @@ int hda_print_status() {
   return 1;
 }
 
+
+int hda_pager_step(int vk) {
+  if (g_pg_buf == 0) { w32(0x047D54, 0); return 0; }
+  if (vk == 27) {
+    abi_heap_free(g_pg_buf); g_pg_buf = 0; g_pg_len = 0; g_pg_pos = 0;
+    w32(0x047D54, 0); abi_shell_print("-- stopped --");
+    return 1;
+  }
+  int line = abi_heap_alloc(128);
+  int lcnt = 0;
+  while (g_pg_pos < g_pg_len && lcnt < 7) {
+    int lp = 0;
+    while (g_pg_pos < g_pg_len && r8(g_pg_buf + g_pg_pos) != 10) {
+      if (lp < 126) { w8(line + lp, r8(g_pg_buf + g_pg_pos)); lp = lp + 1; }
+      g_pg_pos = g_pg_pos + 1;
+    }
+    if (g_pg_pos < g_pg_len && r8(g_pg_buf + g_pg_pos) == 10) g_pg_pos = g_pg_pos + 1;
+    w8(line + lp, 0);
+    abi_shell_print(line);
+    lcnt = lcnt + 1;
+  }
+  abi_heap_free(line);
+  if (g_pg_pos < g_pg_len) {
+    abi_shell_print("-- more (key, Esc=quit) --");
+  } else {
+    abi_heap_free(g_pg_buf); g_pg_buf = 0; g_pg_len = 0; g_pg_pos = 0;
+    w32(0x047D54, 0);
+  }
+  return 1;
+}
+
+int hda_selftest() {
+  if (g_hda_active == 0 || g_hda_pcm == 0 || g_hda_bdl == 0) { abi_shell_print("selftest: no HDA"); return 0; }
+  int b = abi_heap_alloc(128);
+  int pcm_phys = sys(33, 12, g_hda_pcm, 0);
+  int bdl_phys = sys(33, 12, g_hda_bdl, 0);
+  int contig = 1;
+  for (int pg = 0; pg < 8; pg++) {
+    int pp = sys(33, 12, g_hda_pcm + pg * 4096, 0);
+    if (pp != pcm_phys + pg * 4096) contig = 0;
+    for (int i = 0; i < 2048; i++) {
+      w16(g_hda_pcm + pg * 4096 + i * 2, ((pg + 1) << 12) | (i & 0x0FFF));
+    }
+  }
+  int dma_addr = pcm_phys;
+  if (PC_HDA_BDL_OFF4K != 0) dma_addr = pcm_phys + 4096;
+  w32(g_hda_bdl + 0, dma_addr); w32(g_hda_bdl + 4, 0);
+  w32(g_hda_bdl + 8, 4096); w32(g_hda_bdl + 12, 1);
+  int bdl_a = r32(g_hda_bdl + 0); int bdl_l = r32(g_hda_bdl + 8); int bdl_i = r32(g_hda_bdl + 12);
+  int vm_off = pcm_phys - g_hda_pcm;
+  int rb_vm = bdl_a - vm_off;
+  int rb_ok = 1;
+  if (contig == 0 || bdl_a != pcm_phys) rb_ok = 0;
+  for (int k = 0; k < 16; k++) {
+    if (r16(rb_vm + k * 2) != (0x1000 | k)) rb_ok = 0;
+  }
+  sys(33, 9, g_hda_sd0 + 0, 0);
+  sys(33, 11, g_hda_sd0 + 0x18, bdl_phys); sys(33, 11, g_hda_sd0 + 0x1C, 0);
+  sys(33, 11, g_hda_sd0 + 0x08, 4096); sys(33, 10, g_hda_sd0 + 0x0C, 0);
+  int fmt = 0x4011; if (g_hda_rate == 48000) fmt = 0x0011;
+  sys(33, 10, g_hda_sd0 + 0x12, fmt);
+  sys(33, 11, g_hda_sd0 + 0, 0x00100006);
+  int l0 = sys(33, 8, g_hda_sd0 + 4, 0);
+  for (int d = 0; d < 200; d++) {}
+  int l1 = sys(33, 8, g_hda_sd0 + 4, 0);
+  int sts = sys(33, 6, g_hda_sd0 + 3, 0);
+  sys(33, 9, g_hda_sd0 + 0, 0);
+
+  int p = abi_srrp_app_str(b, 0, "ST vm="); p = app_hex(b, p, g_hda_pcm);
+  p = abi_srrp_app_str(b, p, " phys="); p = app_hex(b, p, pcm_phys);
+  p = abi_srrp_app_str(b, p, " bdl="); p = app_hex(b, p, bdl_phys);
+  p = abi_srrp_app_str(b, p, " cg="); p = abi_srrp_app_int(b, p, contig);
+  w8(b + p, 0); abi_shell_print(b);
+
+  p = abi_srrp_app_str(b, 0, "BDL0="); p = app_hex(b, p, bdl_a);
+  p = abi_srrp_app_str(b, p, " len="); p = app_hex(b, p, bdl_l);
+  p = abi_srrp_app_str(b, p, " ioc="); p = abi_srrp_app_int(b, p, bdl_i);
+  p = abi_srrp_app_str(b, p, " LPIB="); p = app_hex(b, p, l0);
+  w8(b + p, 44); p = p + 1; p = app_hex(b, p, l1);
+  p = abi_srrp_app_str(b, p, " STS="); p = app_hex(b, p, sts);
+  if (rb_ok != 0) p = abi_srrp_app_str(b, p, " PASS");
+  else p = abi_srrp_app_str(b, p, " FAIL");
+  w8(b + p, 0); abi_shell_print(b);
+  abi_heap_free(b);
+  return rb_ok;
+}
+
 int hda_dump_file(int path_arg) {
   if (path_arg != 0 && r8(path_arg) == 45 && r8(path_arg + 1) == 114) {
     hda_init(); hda_sync_info();
@@ -620,21 +724,118 @@ int hda_dump_file(int path_arg) {
       }
     }
   }
+  if (path_arg != 0 && r8(path_arg) == 45 && r8(path_arg + 1) == 0) {
+    if (g_pg_buf != 0) abi_heap_free(g_pg_buf);
+    g_pg_buf = buf; g_pg_len = p; g_pg_pos = 0;
+    w32(0x047D54, 1);
+    hda_pager_step(0);
+    return 1;
+  }
   int dst = path_arg;
   if (dst == 0 || r8(dst) == 0) {
-    if (hal_disk2_info(0) > 0) dst = "/shelf/hda.txt";
+    abi_fat_select_path("/store");
+    if (abi_fat_ensure() == 0) dst = "/store/hda.txt";
     else dst = "/home/hda.txt";
   }
   int rc = -1;
-  if (r8(dst) == 47 && r8(dst + 1) == 115 && r8(dst + 2) == 104 && r8(dst + 3) == 101 && r8(dst + 4) == 108 && r8(dst + 5) == 102 && r8(dst + 6) == 47) {
-    abi_fat_ensure();
-    rc = abi_fat_write(dst, buf, p);
+  int is_fat = 0;
+  if (r8(dst) == 47 && r8(dst + 1) == 115 && r8(dst + 2) == 104 && r8(dst + 3) == 101 && r8(dst + 4) == 108 && r8(dst + 5) == 102 && r8(dst + 6) == 47) is_fat = 1;
+  if (r8(dst) == 47 && r8(dst + 1) == 115 && r8(dst + 2) == 116 && r8(dst + 3) == 111 && r8(dst + 4) == 114 && r8(dst + 5) == 101 && r8(dst + 6) == 47) is_fat = 1;
+  if (is_fat != 0) {
+    abi_fat_select_path(dst);
+    if (abi_fat_ensure() == 0) rc = abi_fat_write(dst, buf, p);
+    else rc = -5;
   } else {
     rc = abi_fs_write(dst, buf, p);
   }
   abi_heap_free(buf);
   if (rc >= 0) abi_shell_print(dst);
   else abi_shell_print("hdadump write err");
+  return 1;
+}
+
+int hda_print_info() {
+  if (g_hda_active == 0) { abi_shell_print("hdainfo: no HDA"); return 0; }
+  int b = abi_heap_alloc(128);
+  int ctl = 0; int lpib = 0;
+  if (PC_HDAINFO_FAKE == 0 && g_hda_sd0 != 0) {
+    ctl = sys(33, 8, g_hda_sd0 + 0x00, 0);
+    lpib = sys(33, 8, g_hda_sd0 + 0x04, 0);
+  }
+  int p = 0;
+  p = abi_srrp_app_str(b, p, "HDA VID="); p = app_hex(b, p, g_hda_codec_id);
+  int sts = (ctl >>> 24) & 0xFF;
+  p = abi_srrp_app_str(b, p, " CTL="); p = app_hex(b, p, ctl & 0xFFFFFF);
+  p = abi_srrp_app_str(b, p, " STS="); p = app_hex(b, p, sts);
+  p = abi_srrp_app_str(b, p, " LPIB="); p = app_hex(b, p, lpib);
+  w8(b + p, 0); abi_shell_print(b);
+  p = 0;
+  p = abi_srrp_app_str(b, p, "AFG_RST="); p = abi_srrp_app_int(b, p, g_hda_afg_rst);
+  p = abi_srrp_app_str(b, p, " FIFOE="); p = abi_srrp_app_int(b, p, (sts >>> 3) & 1);
+  p = abi_srrp_app_str(b, p, " DESE="); p = abi_srrp_app_int(b, p, (sts >>> 4) & 1);
+  p = abi_srrp_app_str(b, p, " BCIS="); p = abi_srrp_app_int(b, p, (sts >>> 2) & 1);
+  p = abi_srrp_app_str(b, p, " underruns="); p = abi_srrp_app_int(b, p, g_hda_underruns);
+  w8(b + p, 0); abi_shell_print(b);
+
+  int gcnt = 0; int gdat = 0; int gmsk = 0; int gdir = 0;
+  if (PC_HDAINFO_FAKE == 0) {
+    gcnt = hda_verb(g_hda_cad, g_hda_afg_nid, 0xF00, 0x11);
+    gdat = hda_verb(g_hda_cad, g_hda_afg_nid, 0xF15, 0);
+    gmsk = hda_verb(g_hda_cad, g_hda_afg_nid, 0xF16, 0);
+    gdir = hda_verb(g_hda_cad, g_hda_afg_nid, 0xF17, 0);
+  }
+  p = 0;
+  p = abi_srrp_app_str(b, p, "GPIO CNT="); p = app_hex(b, p, gcnt);
+  p = abi_srrp_app_str(b, p, " DATA="); p = app_hex(b, p, gdat);
+  p = abi_srrp_app_str(b, p, " MASK="); p = app_hex(b, p, gmsk);
+  p = abi_srrp_app_str(b, p, " DIR="); p = app_hex(b, p, gdir);
+  w8(b + p, 0); abi_shell_print(b);
+
+  for (int i = 0; i < g_hda_plen; i++) {
+    int nid = r32(g_hda_path + i * 4);
+    int ol = 0; int orr = 0; int il = 0; int ir = 0;
+    if (PC_HDAINFO_FAKE == 0) {
+      ol = hda_verb(g_hda_cad, nid, 0xB, 0xA000) & 0xFF;
+      orr = hda_verb(g_hda_cad, nid, 0xB, 0x8000) & 0xFF;
+      il = hda_verb(g_hda_cad, nid, 0xB, 0x2000) & 0xFF;
+      ir = hda_verb(g_hda_cad, nid, 0xB, 0x0000) & 0xFF;
+    } else {
+      ol = 0x1F; orr = 0x1F;
+    }
+    p = 0;
+    p = abi_srrp_app_str(b, p, "NODE "); p = abi_srrp_app_int(b, p, nid);
+    p = abi_srrp_app_str(b, p, " OL="); p = app_hex(b, p, ol);
+    p = abi_srrp_app_str(b, p, " OR="); p = app_hex(b, p, orr);
+    p = abi_srrp_app_str(b, p, " IL="); p = app_hex(b, p, il);
+    p = abi_srrp_app_str(b, p, " IR="); p = app_hex(b, p, ir);
+    w8(b + p, 0); abi_shell_print(b);
+  }
+
+  for (int wi = 0; wi < g_hda_wcnt; wi++) {
+    int rec = g_hda_wtab + wi * W_STRIDE;
+    int nid = r32(rec + 0);
+    int wtype = (r32(rec + 4) >>> 20) & 15;
+    int pcap = r32(rec + 16);
+    int dcfg = r32(rec + 28);
+    if (wtype == 4 && ((dcfg >>> 30) & 3) != 1 && (pcap & 0x10) != 0) {
+      int pctl = 0x40; int peapd = 2; int psense = 0;
+      if (PC_HDAINFO_FAKE == 0) {
+        pctl = hda_verb(g_hda_cad, nid, 0xF07, 0) & 0xFF;
+        peapd = hda_verb(g_hda_cad, nid, 0xF0C, 0) & 0xFF;
+        psense = hda_verb(g_hda_cad, nid, 0xF09, 0);
+      }
+      int dev = (dcfg >>> 20) & 15;
+      p = 0;
+      p = abi_srrp_app_str(b, p, "PIN "); p = abi_srrp_app_int(b, p, nid);
+      p = abi_srrp_app_str(b, p, " CTL="); p = app_hex(b, p, pctl);
+      p = abi_srrp_app_str(b, p, " EAPD="); p = app_hex(b, p, peapd);
+      p = abi_srrp_app_str(b, p, " JS="); p = app_hex(b, p, (psense >>> 31) & 1);
+      p = abi_srrp_app_str(b, p, " DEF="); p = app_hex(b, p, dcfg);
+      p = abi_srrp_app_str(b, p, " DEV="); p = abi_srrp_app_int(b, p, dev);
+      w8(b + p, 0); abi_shell_print(b);
+    }
+  }
+  abi_heap_free(b);
   return 1;
 }
 
@@ -662,6 +863,9 @@ int app_key(int op, int a, int b) {
   if (op == 1010) return hda_print_status();
   if (op == 1011) return hda_dump_file(a);
   if (op == 1012) { hda_poll_jack_sense(); return g_hda_hp_plugged; }
+  if (op == 1013) return hda_print_info();
+  if (op == 1014) return hda_pager_step(a);
+  if (op == 1015) return hda_selftest();
   hda_apply_vol(op, a);
   hda_sync_info();
   return 1;

@@ -2588,8 +2588,11 @@ function buildTritonCore(options = {}) {
   emit("LI R0, #0");
   emit("JMP sys_push_r0");
 
-  // SYS 23: DISK2_INFO(cmd) -> Port 29 (512-byte sector count of Disk Unit 1)
+  // SYS 23: DISK2_INFO(cmd) -> Port 28 (unit 1 for /shelf, 2 for /store), Port 29 (sectors)
   label("sys_23");
+  emitLoadU32(1, 7, 0, 0);
+  emit("ADDI R1, R1, #1");
+  emit("OUT R1, #28");
   emit("IN R0, #29");
   emit("JMP sys_push_r0");
 

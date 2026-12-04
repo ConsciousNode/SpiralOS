@@ -1340,18 +1340,26 @@ function compileSpiralSource(sourceText, readFileFn = null, opts = null) {
   if (isModule) {
     const relocOff = codePos;
     const relocCount = relocs.length;
-    const totalSize = relocOff + relocCount * 4;
+    const hasCK = !!(opts && opts.cacheKey);
+    const totalSize = relocOff + relocCount * 4 + (hasCK ? 16 : 0);
     if (totalSize > MAX_SIZE) {
       throw new Error(`SpiralC: SAPP module size exceeded ${MAX_SIZE} bytes (${totalSize})`);
     }
     for (let i = 0; i < relocCount; i++) {
       outDV.setUint32(relocOff + i * 4, relocs[i] >>> 0, true);
     }
+    if (hasCK) {
+      const ckOff = relocOff + relocCount * 4;
+      outDV.setUint32(ckOff + 0, 0x4B434143, true); // "CACK"
+      outDV.setUint32(ckOff + 4, opts.cacheKey.srcHash >>> 0, true);
+      outDV.setUint32(ckOff + 8, opts.cacheKey.ccHash >>> 0, true);
+      outDV.setUint32(ckOff + 12, (opts.cacheKey.abiVer || 110) >>> 0, true);
+    }
     const fnOff = (n) => { const f = funcs.get(n); return (f && f.defined) ? f.addr : 0; };
     const version = (opts && opts.formatVersion !== undefined) ? opts.formatVersion : SAPP_VERSION;
     outDV.setUint32(0x00, SAPP_MAGIC, true);
     outDV.setUint32(0x04, version >>> 0, true);
-    outDV.setUint32(0x08, (opts && opts.flags) ? (opts.flags >>> 0) : 0, true);
+    outDV.setUint32(0x08, ((opts && opts.flags) ? (opts.flags >>> 0) : 0) | (hasCK ? 1 : 0), true);
     outDV.setUint32(0x0C, CODE_BASE, true);
     outDV.setUint32(0x10, codePos - CODE_BASE, true);
     outDV.setUint32(0x14, STR_BASE, true);

@@ -1600,11 +1600,7 @@ int cc_compile_core(int src_ptr, int src_len, int dst_buf, int str_base, int max
     w32(dst_buf + 0x34, cc_fn_off("app_key"));
     w32(dst_buf + 0x38, cc_fn_off("app_tick"));
     w32(dst_buf + 0x3C, 0);
-    int h = 0x811C9DC5;
-    for (int bi = 0; bi < total_sz; bi++) {
-      h = (h ^ r8(dst_buf + bi)) * 0x01000193;
-    }
-    w32(dst_buf + 0x3C, h);
+    int h = cc_fnv1a(dst_buf, total_sz); w32(dst_buf + 0x3C, h);
     g_cc_last_bytes = total_sz;
     g_cc_last_csum = h;
     return total_sz;
@@ -1798,6 +1794,30 @@ int cc_exec_standalone(int spir_buf) {
   return r32(sp - 4);
 }
 
+int cc_fnv1a(int ptr, int len) {
+  int h = 0x811C9DC5; int p = 0x01000193; int end = ptr + (len & (~3)); int e2 = ptr + len;
+  while (ptr < end) {
+    int w = r32(ptr);
+    h = (h ^ (w & 255)) * p;
+    h = (h ^ ((w >>> 8) & 255)) * p;
+    h = (h ^ ((w >>> 16) & 255)) * p;
+    h = (h ^ ((w >>> 24) & 255)) * p;
+    ptr = ptr + 4;
+  }
+  while (ptr < e2) { h = (h ^ r8(ptr)) * p; ptr = ptr + 1; }
+  return h;
+}
+int cc_stamp_cack(int buf, int sz, int src_h, int cc_h) {
+  w32(buf + 0x08, r32(buf + 0x08) | 1);
+  w32(buf + sz + 0, 0x4B434143);
+  w32(buf + sz + 4, src_h);
+  w32(buf + sz + 8, cc_h);
+  w32(buf + sz + 12, 110);
+  int nsz = sz + 16;
+  w32(buf + 0x3C, 0);
+  w32(buf + 0x3C, cc_fnv1a(buf, nsz));
+  return nsz;
+}
 int cc_compile_app(int src_ptr, int src_len, int dst_buf) {
   g_cc_is_mod = 1;
   g_cc_reloc_cnt = 0;
@@ -1821,9 +1841,15 @@ int cc_rebuild_apps() {
           int nlen = plen - 12;
           hal_memcpy(out_path + 6, ep + 9, nlen);
           hal_memcpy(out_path + 6 + nlen, ".spir", 6);
-          int sz = cc_compile_app(fs_entry_data_ptr(i), fs_entry_size(i), CC_WORK_BUF);
-          if (sz < 0 || g_cc_err_flag != 0) return -1;
-          fs_write(out_path, CC_WORK_BUF, sz);
+          if (fs_find(out_path) >= 0) {
+            int sz = cc_compile_app(fs_entry_data_ptr(i), fs_entry_size(i), CC_WORK_BUF);
+            if (sz < 0 || g_cc_err_flag != 0) return -1;
+            int sh = cc_fnv1a(fs_entry_data_ptr(i), fs_entry_size(i));
+            int ci = fs_find("/src/cc.sp");
+            int ch = 0; if (ci >= 0) ch = cc_fnv1a(fs_entry_data_ptr(ci), fs_entry_size(ci));
+            sz = cc_stamp_cack(CC_WORK_BUF, sz, sh, ch);
+            fs_write(out_path, CC_WORK_BUF, sz);
+          }
         }
       }
     }

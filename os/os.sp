@@ -37,7 +37,7 @@ int g_ctx_y;
 int g_ctx_sel;
 
 int launcher_item_label(int idx) {
-  int s = "1. Files\02. Editor\03. Shell\04. Compiler\05. Paint\06. Calc\07. SysMon\08. Themes\09. Viewer\010. Snake\011. Blocks\012. NetChat\013. FileBeam\014. SpiralWeb\015. Notes\016. Clock\017. Solitaire\018. About\019. Zork\020. Tracker";
+  int s = "1. Files\02. Editor\03. Shell\04. Compiler\05. Paint\06. Calc\07. SysMon\08. Themes\09. Viewer\010. Snake\011. Blocks\012. NetChat\013. FileBeam\014. Vanta Lite\015. Notes\016. Clock\017. Solitaire\018. About\019. Zork\020. Tracker";
   for (int i = 0; i < idx; i++) s = s + hal_strlen(s) + 1;
   return s;
 }
@@ -110,7 +110,7 @@ void open_app_by_id(int app_id) {
   if (app_id == APP_BLOCKS) {
     app_tick_last_ms[APP_BLOCKS] = hal_time();
   }
-  if (app_id == APP_BROWSER)  wm_open(APP_BROWSER,  26, 22, 236, 132, "SpiralWeb");
+  if (app_id == APP_BROWSER)  wm_open(APP_BROWSER,  26, 22, 236, 132, "Vanta Lite");
   if (app_id == APP_ZORK)     wm_open(APP_ZORK,     18, 16, 284, 164, "Z-Machine (v3-v8)");
   if (app_id == APP_TRACKER)  wm_open(APP_TRACKER,  20, 18, 280, 158, "SpiralTracker (MOD)");
   if (app_id == APP_SCUMM)    wm_open(APP_SCUMM,    18, 16, 284, 164, "SCUMM v5");
@@ -386,11 +386,11 @@ void draw_desktop_scene() {
   gui_button(108, 1, 36, 10, "Thm", 0);
   gui_button(148, 1, 44, 10, "Build", 0);
   if (g_has_snet == 1) {
-    if (g_sns_clash_active == 1) {
-      gui_str_clip(196, 2, "NODE ID CLASH", 10, 12, -1);
-    } else {
-      gui_str_clip(196, 2, SNS_DISP_BUF, 10, 10, -1);
-    }
+    if (g_sns_clash_active == 1) gui_str_clip(196, 2, "NODE ID CLASH", 10, 12, -1);
+    else gui_str_clip(196, 2, SNS_DISP_BUF, 10, 10, -1);
+  } else if (g_eth_info_buf != 0 && r32(g_eth_info_buf) != 0 && r32(g_eth_info_buf + 32) != 0) {
+    if (r32(g_eth_info_buf + 12) != 0) hal_str(196, 2, "ETH ONLINE", 10, -1);
+    else hal_str(196, 2, "ETH NO IP", 14, -1);
   } else {
     hal_str(196, 2, "no network", 12, -1);
   }
@@ -399,19 +399,7 @@ void draw_desktop_scene() {
 
   // 2. Wallpaper & Desktop Shortcut Icons
   if (desk_call(1, 0, 0) == 0) gui_draw_wallpaper();
-  if (desk_call(2, 0, 0) == 0) {
-    for (int di = 0; di < 4; di++) {
-      int dy = 18 + di * 30;
-      int l1 = "Files"; int l2 = "Calc";
-      if (di == 1) { l1 = "Edit"; l2 = "Mon"; }
-      if (di == 2) { l1 = "Shell"; l2 = "Chat"; }
-      if (di == 3) { l1 = "Build"; l2 = "Web"; }
-      gui_draw_icon(6, dy, r8("FESB" + di) - 64, l1);
-      gui_draw_icon(280, dy, r8("CMCT" + di) - 64, l2);
-    }
-    gui_draw_icon(6, 138, 15, "Paint");
-    gui_draw_icon(280, 138, 19, "Game");
-  }
+  desk_call(2, 0, 0);
 
   app_run_ticks();
 
@@ -585,17 +573,7 @@ void handle_mouse_down(int mx, int my) {
     return;
   }
 
-  if (g_desk_mod_fn == 0) {
-    if (my >= 16 && my < 168 && mx >= 4 && mx <= 40) open_app_by_id((my - 16) / 30 + 1);
-    if (mx >= 276 && mx <= 316) {
-      int slot = (my - 16) / 30;
-      if (slot == 0) open_app_by_id(APP_CALC);
-      if (slot == 1) open_app_by_id(APP_SYSMON);
-      if (slot == 2) open_app_by_id(APP_CHAT);
-      if (slot == 3) open_app_by_id(APP_BROWSER);
-      if (my >= 136 && my < 168) open_app_by_id(APP_SNAKE);
-    }
-  }
+
 }
 
 void handle_right_click(int mx, int my) {
@@ -684,6 +662,11 @@ int main() {
     g_mouse_x = mpack & 0x3FF;
     g_mouse_y = (mpack >> 10) & 0x3FF;
     g_mouse_btn = (mpack >> 20) & 7;
+    int mwheel = mpack >> 24;
+    if (mwheel != 0 && g_focused_win >= 0) {
+      int wvk = 40; if (mwheel < 0) wvk = 38;
+      dispatch_focused_key(0, wvk, 0);
+    }
 
     // Launcher hover-scroll arrows when launcher is open
     if (g_launcher_open == 1 && (g_mouse_btn & 1) == 0 && g_mouse_x >= 4 && g_mouse_x < 104) {
@@ -704,6 +687,7 @@ int main() {
     if ((g_mouse_btn & 1) != 0) {
       if ((g_prev_btn & 1) == 0) {
         handle_mouse_down(g_mouse_x, g_mouse_y);
+        g_mouse_btn = (hal_mouse(VMRAM_STATUS + 0x08) >> 20) & 7;
       } else if (desk_call(5, g_mouse_x, g_mouse_y) != 0) {
       } else if (g_drag_win >= 0) {
         int dw = g_drag_win;

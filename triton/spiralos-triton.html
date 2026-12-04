@@ -848,6 +848,7 @@ class TritonJS {
     this.diskErr = 0;
     this.diskUnit = 0;
     this.disk2Image = null;
+    this.storeDisk = null;
     this.audioDmaAddr = 0;
     this.clipAddr = 0;
     this.clipLen = 0;
@@ -1369,7 +1370,8 @@ class TritonJS {
     } else if (port === 28) {
       w0 = this.diskUnit;
     } else if (port === 29) {
-      const secs = this.disk2Image ? Math.floor(this.disk2Image.length / 512) : 0;
+      const img = (this.diskUnit === 2) ? (this.storeDisk || this.disk) : this.disk2Image;
+      const secs = img ? Math.floor(img.length / 512) : 0;
       [w0, w1, w2] = numberToWord(secs);
     } else if (port === 35) {
       this.setReg(rd, this.clipRes);
@@ -1452,20 +1454,22 @@ class TritonJS {
         this.diskStatus = 0;
         this.diskErr = 0;
       } else if ((cmd === 1 || cmd === 2) && this.diskUnit === 1) {
-        // Unit 1: 512-byte sectors on disk2Image (1 byte per tryte in mem)
-        if (!this.disk2Image) {
+        const isStore = (this.diskLba & 0x40000000) !== 0;
+        const lba = this.diskLba & 0x3FFFFFFF;
+        const img = isStore ? (this.storeDisk || this.disk) : this.disk2Image;
+        if (!img) {
           this.diskStatus = -1; this.diskErr = 4;
         } else {
-          const tot = Math.floor(this.disk2Image.length / 512);
+          const tot = Math.floor(img.length / 512);
           const nBytes = this.diskCount * 512;
-          if (this.diskCount <= 0 || this.diskLba < 0 || this.diskLba + this.diskCount > tot || this.diskDmaAddr < 0 || this.diskDmaAddr + nBytes > this.ramSize) {
+          if (this.diskCount <= 0 || lba < 0 || lba + this.diskCount > tot || this.diskDmaAddr < 0 || this.diskDmaAddr + nBytes > this.ramSize) {
             this.diskStatus = -1; this.diskErr = 1;
           } else {
-            const off = this.diskLba * 512;
+            const off = lba * 512;
             if (cmd === 1) {
-              for (let i = 0; i < nBytes; i++) this.mem[this.diskDmaAddr + i] = this.disk2Image[off + i];
+              for (let i = 0; i < nBytes; i++) this.mem[this.diskDmaAddr + i] = img[off + i];
             } else {
-              for (let i = 0; i < nBytes; i++) this.disk2Image[off + i] = this.mem[this.diskDmaAddr + i] & 0xFF;
+              for (let i = 0; i < nBytes; i++) img[off + i] = this.mem[this.diskDmaAddr + i] & 0xFF;
             }
             this.diskStatus = 1; this.diskErr = 0;
           }
@@ -1517,7 +1521,7 @@ class TritonJS {
         this.netTxBuf[this.netTxLen++] = ((w0 % 256) + 256) % 256;
       }
     } else if (port === 28) {
-      this.diskUnit = w0 === 1 ? 1 : 0;
+      this.diskUnit = (w0 === 1 || w0 === 2) ? w0 : ((w0 !== 0) ? 2 : 0);
     } else if (port === 33) {
       this.clipAddr = fullVal;
     } else if (port === 34) {
@@ -4045,6 +4049,7 @@ class TritonWASM {
     this.txHooks = [];
     this.consoleAcc = '';
     this.disk2Image = null;
+    this.storeDisk = null;
     this.pcmCapture = [];
     this.pcmTotalFrames = 0;
     this.audioCtx = null;
@@ -4524,7 +4529,8 @@ class TritonWASM {
     }
   }
   loadDisk2Image(u8) {
-    if (!u8) { this.disk2Image = null; this.i32[20606] = 0; return; }
+    if (!u8) { this.disk2Image = null;
+    this.storeDisk = null; this.i32[20606] = 0; return; }
     this.disk2Image = new Uint8Array(u8.length);
     this.disk2Image.set(u8);
     this.i32[20606] = Math.floor(this.disk2Image.length / 512);
@@ -4532,6 +4538,7 @@ class TritonWASM {
   ejectDisk2Image() {
     const out = this.disk2Image;
     this.disk2Image = null;
+    this.storeDisk = null;
     this.i32[20606] = 0;
     return out;
   }

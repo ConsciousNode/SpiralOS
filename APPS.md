@@ -99,3 +99,28 @@ Vanta Lite (`/apps/browser.spir`, `os/apps/app_browser.sp`) lifts Vanta's HTML t
 - **`border-color`:** When `border-width == 0`, stored as `-1` (no border drawn); when `border-width > 0`, equals `border-top-color` RGB24.
 - **`color` & `background-color`:** Exact RGB24 matching Vanta (initial `color = 0x000000`, `background-color = -1` transparent). At paint time (`app_draw`), `color == 0x000000` on a transparent (`-1`) background is drawn in palette white (`15`) for legibility on the dark `#101018` viewport.
 - **`font-weight` / `text-decoration` / `white-space` / `text-align` / `list-style-type`:** `font-weight` bold (`>=600` or `bold`)→`1` else `0`; `text-decoration` containing `underline`→`1` else `0` (non-inherited); `white-space: pre`→`1` else `0`; `text-align` `left/center/right`→`0/1/2`; `list-style-type` `none/disc/decimal`→`0/1/2`.
+
+---
+
+## SpiralOS 1.10 "Capsule Corp" — Build-on-Demand & Bootstrap Set
+
+Starting in SpiralOS 1.10, only **6 bootstrap modules** ship prebuilt in `/apps/*.spir` on the 1.44 MB image. All other **18 applications** ship strictly as `/src/app_*.sp` source files and compile on first launch via `/apps/build.spir`.
+
+### Prebuilt Bootstrap Set (6 Modules)
+1. **`/apps/desk.spir` (26,544 B):** Desktop compositor, shortcut/wallpaper manager, and drag-and-drop shell needed immediately at boot.
+2. **`/apps/files.spir` (13,708 B):** File manager required to browse `/home`, `/src`, `/shelf`, and `/store` before any on-demand build runs.
+3. **`/apps/build.spir` (13,384 B):** Build-on-demand cache resolver, progress/cancel UI, `build all`/`build clean`, and `setupstore` MBR/FAT32 partitioner.
+4. **`/apps/sysmon.spir` (4,900 B):** Opened automatically on boot alongside Shell (`SpiralSh`) to display live system counters.
+5. **`/apps/hda.spir` (26,352 B):** Intel HDA audio driver, multi-pin routing, `hdadump`, and `hdainfo` live codec readback initialized during boot.
+6. **`/apps/eth.spir` (42,952 B):** RTL8139/RTL8169 NIC driver and TCP/DNS/HTTP stack initialized during boot.
+
+### Source-Only On-Demand Apps (18 Apps)
+`about`, `calc`, `clock`, `theme`, `viewer`, `transfer`, `snake`, `paint`, `blocks`, `solitaire`, `notes`, `edit`, `chat`, `browser`, `zork`, `tracker`, `games`, `netcfg`.
+
+### Cache Key & Tiered Eviction
+- **Cache Key (`CACK` 16-byte trailer):** Appended after the SAPP v2 relocation table (`flags |= 1`) with magic `0x4B434143` (`"CACK"`), FNV-1a `srcHash` of `/src/app_<name>.sp`, FNV-1a `ccHash` of `/src/cc.sp`, and `abiVer = 110`. The full-file FNV-1a checksum (`hdr + 0x3C`) still runs on every load. Any mismatch (1-byte source edit, compiler change, ABI bump, truncation, or bit-flip) invalidates the cache and triggers a clean rebuild.
+- **Tiered Cache:**
+  1. `/store/cache/<name>.spir` on the FAT32 storage partition (when mounted).
+  2. SpiralFS `/apps/<name>.spir` with LRU eviction of non-bootstrap cached modules (LRU timestamps live in `app_build.sp` BSS so read-only loads never mutate SpiralFS RAM; deleted sectors are reclaimed by `fs_write()`).
+  3. Session RAM cache fallback when both `/store` and SpiralFS are full.
+- **Shell commands:** `build all`, `build clean`, `setupstore`, `hdadump [-]`, `hdainfo`.

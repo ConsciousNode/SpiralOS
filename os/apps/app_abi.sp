@@ -141,3 +141,8 @@ int abi_eth_call(int op, int a, int b) { return icall(op, a, b, r32(ABI_BASE + 9
 int abi_hda_call(int op, int a, int b) { return icall(op, a, b, r32(ABI_BASE + 93 * 4)); }
 int abi_win_info(int a, int b) { return icall(a, b, r32(ABI_BASE + 94 * 4)); }
 void abi_open_app_arg(int aid, int path) { icall(aid, path, r32(ABI_BASE + 95 * 4)); }
+
+int abi_cc_compile_app(int s, int l, int d) { return icall(s, l, d, r32(0x047D80 + 0 * 4)); }
+int abi_cc_fnv1a(int p, int l) { return icall(p, l, r32(0x047D80 + 1 * 4)); }
+int abi_cc_stamp_cack(int b, int sz, int sh, int ch) { return icall(b, sz, sh, ch, r32(0x047D80 + 2 * 4)); }
+void abi_fat_select_path(int p) { icall(p, r32(0x047D80 + 3 * 4)); }
