@@ -52,3 +52,29 @@ All 1.8 code was written clean-room from public specifications and datasheets (z
   - `tabcomp.html`: Added `ClipboardDevice` via TC-32 syscall `42` (`hostClipboard`, `getHostClipboard`/`setHostClipboard`, RAM-bounded to guest-passed pointer).
   - `triton/spiralos-triton.html`: Added `ClipboardDevice` via Ports `33..35` (`clipAddr`/`clipLen`/`clipCmd`, `getHostClipboard`/`setHostClipboard`).
 - **Frozen files untouched:** `tests/harness.js` and all existing test files are unchanged.
+
+---
+
+## 5. SpiralOS 1.9 "Home" Provenance, Vanta Lifts & Host Changes
+
+### 5.1 Lifts from ConsciousNode's Vanta (`vanta/index.html`, commit `6273ffd`, MIT)
+All lifts are labeled inline in `os/apps/app_browser.sp` AND preserved verbatim in the on-disk `/src/app_browser.sp` copy inside `spiralos.img`:
+- `os/apps/app_browser.sp` (`is_void_tag`, `is_p_close_tag`): lifted from `vanta/index.html:639-670` (`VOID_ELEMENTS`, `P_CLOSING_BLOCKS`).
+- `os/apps/app_browser.sp` (`decode_entities`): lifted from `vanta/index.html:801-822` (`decodeCharacterReferences`, documented subset: `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;`, decimal & hex numeric references).
+- `os/apps/app_browser.sp` (`parse_html_doc`): lifted from `vanta/index.html:872-2840` (`HTMLTokenizer` & `HTMLTreeBuilder`: implied `html/head/body`, auto-closing `p` at `vanta/index.html:1966`, auto-closing `li`, comments, doctype, `<style>` rawtext).
+- `os/apps/app_browser.sp` (`parse_color`, `apply_decl`, `match_compound`, `calc_spec`, `match_selector`, `parse_css_sheet`, `compute_all_styles`): lifted from `vanta/index.html:717-799`, `3613-5045`, and `UA_STYLESHEET` at `vanta/index.html:4350-4384`.
+
+### 5.2 Clean-Room Implementations from Public Specifications
+- **BMP Decoder (`os/apps/app_desk.sp`):** Microsoft published `BITMAPFILEHEADER` / `BITMAPINFOHEADER` docs (uncompressed `BI_RGB` 1/4/8/24 bpp, top-down & bottom-up).
+- **HDA 1.0a Driver & `hdadump` (`os/apps/app_hda.sp`):** Intel High Definition Audio Specification Rev 1.0a (STATESTS enumeration, AFG/widgets, short/long connection lists with ranges, BFS path discovery, EAPD `0x70C`, jack-sense `0xF09`).
+- **TCP/DNS/HTTP (`os/apps/app_eth.sp`):** RFC 9293 (TCP), RFC 6298 (RTO/backoff), RFC 1035 (DNS), RFC 9110 & RFC 9112 (HTTP/1.1).
+- **Independent Oracles & Mechanical Independence (7-gram token-shape Jaccard, `< 0.15` required, renamed copy `= 1.000`):**
+  - `tests/bmp-oracle.js` vs `os/apps/app_desk.sp`: `0.115`
+  - `tests/hda-oracle.js` vs `os/apps/app_hda.sp`: `0.053`
+  - `tests/vanta-layout-ref.js` vs `os/apps/app_browser.sp`: `0.117`
+
+### 5.3 Host Page Changes (`hummingbird.html` only)
+- Added `#sel-hda-codec` (`default`/`laptop`) and `#btn-hp-jack` (`HP: Out`/`HP: In`) toolbar controls.
+- Extended `IntelHDADevice` with `"laptop"` codec model (VID `0x10EC0269`, widgets `2..9`, long-form range connection list on selector `6`, EAPD on speaker pin `7`, presence detect on HP pin `8`), `setHeadphonePlugged()`, `loadCodecGraph()`, and `verbLog`.
+- Extended `VirtualLanRouter` with DHCP Option 6 (DNS `10.0.2.1`), independent RFC 1035 DNS server (documented `.local` zone), independent RFC 9293 TCP stack + RFC 9110/9112 HTTP/1.1 server (ports 80/9000/9001), and seeded `setImpairment()` + `tick()`.
+- **Frozen files untouched:** `tests/harness.js` and every existing test file are unmodified.

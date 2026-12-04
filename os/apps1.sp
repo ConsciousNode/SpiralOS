@@ -1234,41 +1234,10 @@ void shell_exec_cmd(int cmd_str) {
     os_shutdown();
     return;
   }
-  if (hal_strcmp(cmd_str, "lspci")) {
-    int cnt = 0;
-    for (int pi = 0; pi < 48; pi++) {
-      int h = sys(29, -1, 0, pi);
-      if (h < 0) break;
-      int bdf = sys(30, h, -1); int id = sys(30, h, 0); int cc = (sys(30, h, 8) >>> 16) & 65535;
-      int ven = id & 65535; int did = (id >>> 16) & 65535;
-      int ob = sh_buf(); int op = clk_append_2d(ob, 0, (bdf >>> 16) & 255, 58);
-      op = clk_append_2d(ob, op, (bdf >>> 8) & 255, 46); op = srrp_append_int(ob, op, bdf & 7);
-      op = srrp_append_str(ob, op, " "); hal_itoa(cc, NUM_STR_BUF, 16); op = srrp_append_str(ob, op, NUM_STR_BUF);
-      op = srrp_append_str(ob, op, " "); hal_itoa(ven, NUM_STR_BUF, 16); op = srrp_append_str(ob, op, NUM_STR_BUF);
-      w8(ob + op, 58); op = op + 1; hal_itoa(did, NUM_STR_BUF, 16); op = srrp_append_str(ob, op, NUM_STR_BUF);
-      if (ven == 0x10EC && did == 0x8139) op = srrp_append_str(ob, op, " RTL8139");
-      else if (ven == 0x10EC && did == 0x8136) op = srrp_append_str(ob, op, " RTL8101E");
-      else if (cc == 0x0403) op = srrp_append_str(ob, op, " HDA");
-      else if (cc == 0x0300) op = srrp_append_str(ob, op, " VGA");
-      else if (cc == 0x0604) op = srrp_append_str(ob, op, " Bridge");
-      w8(ob + op, 0); shell_print(ob); cnt = cnt + 1;
-    }
-    if (cnt == 0) shell_print("No PCI");
-    return;
-  }
+  if (hal_strcmp(cmd_str, "lspci")) { if (eth_call(13, 0, 0) == 0) shell_print("No PCI"); return; }
   if (hal_strcmp(cmd_str, "ifconfig") || hal_strcmp(cmd_str, "net")) {
-    if (eth_type() == 0) { shell_print("eth0: no card"); return; }
-    int ob = sh_buf(); int op = 0; if (eth_type() == 1) op = srrp_append_str(ob, 0, "RTL8139 "); else op = srrp_append_str(ob, 0, "RTL8169 ");
-    for (int mi = 0; mi < 6; mi++) {
-      int mb = r8(r32(g_eth_info_buf + 4) + mi); if (mb < 16) { w8(ob + op, 48); op = op + 1; }
-      hal_itoa(mb, NUM_STR_BUF, 16); op = srrp_append_str(ob, op, NUM_STR_BUF);
-      if (mi < 5) { w8(ob + op, 58); op = op + 1; }
-    }
-    op = srrp_kv(ob, op, " spd=", r32(g_eth_info_buf + 8)); w8(ob + op, 0); shell_print(ob);
-    int ob2 = sh_buf(); int op2 = srrp_append_str(ob2, 0, "ip="); op2 = sh_app_ip(ob2, op2, r32(g_eth_info_buf + 12));
-    op2 = srrp_append_str(ob2, op2, " gw="); op2 = sh_app_ip(ob2, op2, r32(g_eth_info_buf + 16));
-    op2 = srrp_kv(ob2, op2, " rx=", r32(g_eth_info_buf + 20)); op2 = srrp_kv(ob2, op2, " err=", r32(g_eth_info_buf + 28));
-    w8(ob2 + op2, 0); shell_print(ob2); return;
+    if (eth_call(12, 0, 0) == 0) shell_print("eth0: no card");
+    return;
   }
   if (hal_strcmp(cmd_str, "vol") || match_prefix(cmd_str, "vol ")) {
     if (match_prefix(cmd_str, "vol ")) {
@@ -1286,19 +1255,19 @@ void shell_exec_cmd(int cmd_str) {
     mp = srrp_kv(mb, mp, " mute=", g_aud_mute); w8(mb + mp, 0); shell_print(mb); return;
   }
   if (hal_strcmp(cmd_str, "audio")) {
-    if (hal_audio_info(0) == 0) {
-      int st = r32(g_hda_info_buf + 28);
-      if (st > 0 && st < 9) { int ob0 = sh_buf(); int op0 = srrp_kv(ob0, 0, "audio: no audio (hda stage=", st); w8(ob0 + op0, 41); w8(ob0 + op0 + 1, 0); shell_print(ob0); }
-      else shell_print("audio: no audio");
-      return;
+    if (hda_call(1010, 0, 0) == 0) {
+      if (hal_audio_info(0) == 0) shell_print("audio: no audio");
+      else { int ob = sh_buf(); int op = srrp_kv(ob, 0, "SB16/PCM Hz=", audio_rate()); w8(ob + op, 0); shell_print(ob); }
     }
-    int ob = sh_buf(); int op = 0;
-    if (r32(g_hda_info_buf + 0) != 0) {
-      op = srrp_append_str(ob, 0, "HDA "); hal_itoa(r32(g_hda_info_buf + 4), NUM_STR_BUF, 16); op = srrp_append_str(ob, op, NUM_STR_BUF);
-      op = srrp_kv(ob, op, " D", r32(g_hda_info_buf + 8)); op = srrp_kv(ob, op, "->P", r32(g_hda_info_buf + 16)); op = srrp_kv(ob, op, " Hz=", r32(g_hda_info_buf + 20)); op = srrp_kv(ob, op, " stage=", r32(g_hda_info_buf + 28));
-    } else { op = srrp_kv(ob, 0, "SB16/PCM Hz=", audio_rate()); }
-    w8(ob + op, 0); shell_print(ob); return;
+    return;
   }
+  if (hal_strcmp(cmd_str, "hdadump") || match_prefix(cmd_str, "hdadump ")) {
+    int fp = 0; if (r8(cmd_str + 7) == 32 && r8(cmd_str + 8) != 0) fp = cmd_str + 8;
+    if (hda_call(1011, fp, 0) == 0) shell_print("hdadump: no HDA");
+    return;
+  }
+  if (match_prefix(cmd_str, "nslookup ")) { eth_call(10, cmd_str + 9, 0); return; }
+  if (match_prefix(cmd_str, "fetch ")) { eth_call(11, cmd_str + 6, 0); return; }
   if (hal_strcmp(cmd_str, "transcript") || match_prefix(cmd_str, "transcript ")) {
     int tp = "/home/shell-transcript.txt"; if (hal_disk2_info(0) > 0) tp = "/shelf/shell-transcript.txt";
     if (r8(cmd_str + 10) == 32 && r8(cmd_str + 11) != 0) tp = cmd_str + 11;

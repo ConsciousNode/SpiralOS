@@ -55,3 +55,47 @@ Each 32-bit entry encodes `(type << 24) | (offset & 0x00FFFFFF)` where `offset` 
 - **SPIR Core:** `93,616 / 131,072` bytes used, **`37,456` bytes free** (up from `536` bytes free in 1.5).
 - **18 Loadable Modules (`/apps/*.spir`, total `129,092` bytes on SpiralFS):**
   `about` (`2,760` B), `calc` (`4,948` B), `clock` (`6,584` B), `sysmon` (`2,900` B), `theme` (`3,332` B), `viewer` (`3,272` B), `build` (`3,228` B), `transfer` (`3,488` B), `snake` (`5,972` B), `paint` (`4,824` B), `blocks` (`11,800` B), `solitaire` (`18,008` B), `notes` (`8,736` B), `edit` (`6,280` B), `files` (`5,936` B), `chat` (`3,496` B), `browser` (`8,864` B), `zork` (`25,024` B).
+
+---
+
+## 5. SpiralOS 1.9 "Home" Additions (`/home/desktop.cfg`, ABI Slots `90..95`, New SAPP Modules)
+
+### 5.1 Desktop Shortcut Persistence Format (`/home/desktop.cfg`)
+Stored in plain text on SpiralFS by `/apps/desk.spir` (`os/apps/app_desk.sp`), one shortcut per line:
+```text
+<kind>,<x>,<y>,<icon_id>,<name>,<target>
+```
+- `kind`: `A` (application shortcut) or `F` (file shortcut).
+- `x`, `y`: desktop coordinates (`x` clamped `2..284`, `y` clamped `14..158`).
+- `icon_id`: glyph badge index (`0..25`).
+- `name`: display label (up to 21 chars; editable via right-click -> Rename).
+- `target`: decimal `app_id` when `kind == A`, or full file path (e.g., `/home/readme.txt`, `/shelf/story.z3`) when `kind == F`.
+- Removing a shortcut removes only its line from `/home/desktop.cfg` and never deletes the underlying file.
+
+### 5.2 Wallpaper Persistence (`/home/wallpaper.cfg`) & Memory Cost
+- Format: `<mode>,<path>\n` (`mode`: `0`=none/theme, `1`=tile, `2`=centre, `3`=stretch nearest-neighbour).
+- Decoded once on selection (`.pic` or uncompressed `BITMAPINFOHEADER` BMP 1/4/8/24 bpp, bottom-up & top-down) and mapped via the single documented function `rgb_to_pal(r, g, b)` (nearest squared Euclidean distance in `VMRAM_PALETTE` `0x0FFA00`, lowest index breaks ties, no dithering).
+- Cached in a `320×172` (`55,040` bytes / `53.75` KB) heap buffer; blitted per frame without re-decoding.
+
+### 5.3 ABI Table Extension (`0x04DD80`, Slots `90..95`)
+- `90`: `abi_desk_call(op, a, b)` — Desktop shortcuts, drag-and-drop, BMP decoder (`op=10`), wallpaper, volume tray.
+- `91`: `abi_audio_vol_op(op, val)` — Master volume/mute get & set (shared with `vol`/`mute` & `/etc/audio.conf`).
+- `92`: `abi_eth_call(op, a, b)` — Ethernet, DHCP/static, DNS, HTTP/1.1, and Socket API (`ops 35..39`).
+- `93`: `abi_hda_call(op, a, b)` — HDA status (`op=1010`), `hdadump` (`op=1011`), jack-sense poll (`op=1012`).
+- `94`: `abi_win_info(a, b)` — Window hit-test and geometry/app query.
+- `95`: `abi_open_app_arg(app_id, path_or_flag)` — Launch app with initial file path (`APP_LAUNCH_PATH_BUF`) or second Files window (`arg=1`).
+
+### 5.4 Measured 1.9 Module Sizes (All 24 SAPP v2 Modules on Main Disk)
+- SPIR Core: `129,104 / 131,072` B used, **`1,968` B free**.
+- New/rewritten 1.9 modules: `desk=26,408 B`, `games=8,144 B`, `netcfg=12,076 B`, `hda=22,876 B`, `eth=42,816 B`, `browser=40,324 B` (Vanta Lite).
+- Updated 1.9 modules: `theme=7,952 B`, `viewer=7,064 B`, `edit=8,740 B`, `files=13,572 B`.
+
+### 5.5 Vanta Lite (§6) Computed Style & Universal Vanta Mapping Rules
+Vanta Lite (`/apps/browser.spir`, `os/apps/app_browser.sp`) lifts Vanta's HTML tokenizer/tree builder, CSS selector/cascade engine, and `UA_STYLESHEET` (`vanta/index.html:4350-4384`). It supports 1-, 2-, 3-, and 4-value `margin`/`padding` shorthands and all 8 longhands (`margin-top/right/bottom/left`, `padding-top/right/bottom/left`). Because SpiralC is 32-bit integer-only and renders on SpiralOS's dark bitmap canvas, every element's computed styles follow these universal, element-agnostic rules (no per-tag exceptions):
+- **Integer pixel lengths:** All CSS lengths (`font-size`, `margin-*`, `padding-*`, `border-width`, `width`, `height`, `max-width`, `line-height`) truncate to 32-bit integers (`Math.trunc(px)`).
+- **`display`:** `none`→`0`, `block`→`1`, `inline`→`2`, `inline-block`→`3`, `list-item`→`4`. Any non-§6 display value (`table`, `table-row-group`, `table-row`, `table-cell`, `flex`, `grid`, `inline-flex`) maps to `block` (`1`).
+- **`width` / `height` / `max-width`:** `auto` / `none` maps to `-1`; explicit lengths map to `Math.trunc(px)`.
+- **`line-height`:** `normal` maps to `0` (resolved during bitmap layout to `10 px` if `font-size < 16`, or `16 px` if `font-size >= 16`); explicit pixel lengths map to `Math.trunc(px)`.
+- **`border-color`:** When `border-width == 0`, stored as `-1` (no border drawn); when `border-width > 0`, equals `border-top-color` RGB24.
+- **`color` & `background-color`:** Exact RGB24 matching Vanta (initial `color = 0x000000`, `background-color = -1` transparent). At paint time (`app_draw`), `color == 0x000000` on a transparent (`-1`) background is drawn in palette white (`15`) for legibility on the dark `#101018` viewport.
+- **`font-weight` / `text-decoration` / `white-space` / `text-align` / `list-style-type`:** `font-weight` bold (`>=600` or `bold`)→`1` else `0`; `text-decoration` containing `underline`→`1` else `0` (non-inherited); `white-space: pre`→`1` else `0`; `text-align` `left/center/right`→`0/1/2`; `list-style-type` `none/disc/decimal`→`0/1/2`.

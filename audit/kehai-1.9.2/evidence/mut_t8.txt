@@ -1,0 +1,121 @@
+=== SpiralOS 1.9 "Home" Verification Suite (§7 Tests 1–10) ===
+
+[Test 8] Vanta Lite IN-GUEST vs Headless Vanta (all 23 §6 properties, Vanta-driven layout ref, 2 new controls)
+    [In-Guest Vanta Lite] Total (150 pages): DOM=149/150, Styles=107/150, Layout=112/150
+    [In-Guest Vanta Lite] Seeded §6 (135 pages): DOM=135/135, Styles=100/135, Layout=100/135
+    [DOM diffs (1)]: [
+  'Page 15: The Bootstrap — Vanta renders its own UI: guest=<html><head></head><body><div><div>#text(Vanta — Browser Engine Demo)< vs vanta=<html><head></head><body><div><div>#text(Vanta — Browser Engine Demo)<'
+]
+    [Style diffs (43)]: [
+  'Page 4: Flexbox row, justify-content: space-between: <div> background-color g=-1 v=15658734',
+  'Page 5: Flexbox column, align-items: center: <div> background-color g=-1 v=15658734',
+  'Page 6: Absolute positioning: <div> background-color g=-1 v=15658734',
+  'Page 8: CSS custom properties with cascade override: <h1> color g=0 v=15287648',
+  'Page 9: :nth-child(2n+1) selector: <li> background-color g=-1 v=14540253',
+  'Page 10: Overflow hidden clipping: <div> background-color g=-1 v=15658734',
+  'Page 11: Inline text wrapping: <p> line-height g=1 v=24',
+  'Page 15: The Bootstrap — Vanta renders its own UI: elem count guest=30 vs vanta=34',
+  'Seed_0_m0: <p> margin-left g=10 v=6',
+  'Seed_7_m7: <header> padding-left g=8 v=6',
+  'Seed_9_m0: <p> margin-left g=6 v=2',
+  'Seed_13_m4: <blockquote> padding-left g=8 v=6',
+  'Seed_16_m7: <header> padding-left g=6 v=2',
+  'Seed_18_m0: <p> margin-left g=10 v=6',
+  'Seed_25_m7: <header> padding-left g=8 v=6',
+  'Seed_27_m0: <p> margin-left g=6 v=2',
+  'Seed_31_m4: <blockquote> padding-left g=6 v=2',
+  'Seed_36_m0: <p> margin-left g=10 v=6',
+  'Seed_40_m4: <blockquote> padding-left g=6 v=4',
+  'Seed_43_m7: <header> padding-left g=6 v=4',
+  'Seed_45_m0: <p> margin-left g=6 v=2',
+  'Seed_54_m0: <p> margin-left g=10 v=6',
+  'Seed_58_m4: <blockquote> padding-left g=6 v=4',
+  'Seed_61_m7: <header> padding-left g=8 v=6',
+  'Seed_63_m0: <p> margin-left g=6 v=4',
+  'Seed_67_m4: <blockquote> padding-left g=6 v=4',
+  'Seed_70_m7: <header> padding-left g=6 v=2',
+  'Seed_72_m0: <p> margin-left g=10 v=2',
+  'Seed_76_m4: <blockquote> padding-left g=6 v=4',
+  'Seed_79_m7: <header> padding-left g=8 v=6',
+  'Seed_88_m7: <header> padding-left g=8 v=6',
+  'Seed_90_m0: <p> margin-left g=10 v=6',
+  'Seed_94_m4: <blockquote> padding-left g=8 v=4',
+  'Seed_97_m7: <header> padding-left g=4 v=2',
+  'Seed_103_m4: <blockquote> padding-left g=4 v=2',
+  'Seed_108_m0: <p> margin-left g=10 v=2',
+  'Seed_112_m4: <blockquote> padding-left g=8 v=4',
+  'Seed_115_m7: <header> padding-left g=4 v=2',
+  'Seed_121_m4: <blockquote> padding-left g=8 v=4',
+  'Seed_124_m7: <header> padding-left g=8 v=2',
+  'Seed_126_m0: <p> margin-left g=10 v=2',
+  'Seed_130_m4: <blockquote> padding-left g=4 v=6',
+  'Seed_133_m7: <header> padding-left g=6 v=4'
+]
+    [Layout diffs (38)]: [
+  'Page 8: CSS custom properties with cascade override: boxes g=6/h=24 vs ref=6/h=100',
+  'Page 11: Inline text wrapping: boxes g=6/h=40 vs ref=6/h=132',
+  'Page 15: The Bootstrap — Vanta renders its own UI: DOM mismatch or no body',
+  'Seed_0_m0: box[2] g=(20,14,194,16) vs ref=(16,14,198,16)',
+  'Seed_7_m7: box[2] g=(12,24,206,16) vs ref=(10,24,208,16)',
+  'Seed_9_m0: box[2] g=(12,16,202,16) vs ref=(8,16,206,16)',
+  'Seed_13_m4: box[5] g=(54,86,124,96) vs ref=(52,86,126,96)',
+  'Seed_16_m7: box[2] g=(10,28,208,16) vs ref=(6,28,212,16)',
+  'Seed_18_m0: box[2] g=(16,16,202,16) vs ref=(12,16,206,16)',
+  'Seed_25_m7: box[2] g=(12,28,208,16) vs ref=(10,28,210,16)',
+  'Seed_27_m0: box[2] g=(12,16,202,16) vs ref=(8,16,206,16)',
+  'Seed_31_m4: box[5] g=(52,88,122,96) vs ref=(48,88,126,96)',
+  'Seed_36_m0: box[2] g=(20,14,194,16) vs ref=(16,14,198,16)',
+  'Seed_40_m4: box[5] g=(52,88,126,96) vs ref=(50,88,128,96)',
+  'Seed_43_m7: box[2] g=(10,28,208,16) vs ref=(8,28,210,16)',
+  'Seed_45_m0: box[2] g=(16,20,194,16) vs ref=(12,20,198,16)',
+  'Seed_54_m0: box[2] g=(18,12,198,16) vs ref=(14,12,202,16)',
+  'Seed_58_m4: box[5] g=(52,88,126,96) vs ref=(50,88,128,96)',
+  'Seed_61_m7: box[2] g=(12,26,204,16) vs ref=(10,26,206,16)',
+  'Seed_63_m0: box[2] g=(12,20,202,16) vs ref=(10,20,204,16)',
+  'Seed_67_m4: box[5] g=(52,88,122,96) vs ref=(50,88,124,96)',
+  'Seed_70_m7: box[2] g=(10,24,210,16) vs ref=(6,24,214,16)',
+  'Seed_72_m0: box[2] g=(20,12,194,16) vs ref=(12,12,202,16)',
+  'Seed_76_m4: box[5] g=(52,86,126,96) vs ref=(50,86,128,96)',
+  'Seed_79_m7: box[2] g=(12,24,206,16) vs ref=(10,24,208,16)',
+  'Seed_88_m7: box[2] g=(12,24,208,16) vs ref=(10,24,210,16)',
+  'Seed_90_m0: box[2] g=(18,14,198,16) vs ref=(14,14,202,16)',
+  'Seed_94_m4: box[5] g=(54,88,120,96) vs ref=(50,88,124,96)',
+  'Seed_97_m7: box[2] g=(8,26,212,16) vs ref=(6,26,214,16)',
+  'Seed_103_m4: box[5] g=(50,90,128,96) vs ref=(48,90,130,96)',
+  'Seed_108_m0: box[2] g=(16,12,202,16) vs ref=(8,12,210,16)',
+  'Seed_112_m4: box[5] g=(54,86,124,96) vs ref=(50,86,128,96)',
+  'Seed_115_m7: box[2] g=(8,24,210,16) vs ref=(6,24,212,16)',
+  'Seed_121_m4: box[5] g=(54,90,124,96) vs ref=(50,90,128,96)',
+  'Seed_124_m7: box[2] g=(12,26,204,16) vs ref=(6,26,210,16)',
+  'Seed_126_m0: box[2] g=(16,14,202,16) vs ref=(8,14,210,16)',
+  'Seed_130_m4: box[5] g=(50,86,124,96) vs ref=(52,86,122,96)',
+  'Seed_133_m7: box[2] g=(10,28,208,16) vs ref=(8,28,210,16)'
+]
+node:assert:150
+  throw new AssertionError(obj);
+  ^
+
+AssertionError [ERR_ASSERTION]: Seeded §6 Style mismatch: 100/135
+
+100 !== 135
+
+    at test8_vanta (/tmp/mut192/repo/tests/spiralos-19.js:1104:10)
+    at main (/tmp/mut192/repo/tests/spiralos-19.js:1385:21)
+    at Object.<anonymous> (/tmp/mut192/repo/tests/spiralos-19.js:1392:30)
+    at Module._compile (node:internal/modules/cjs/loader:1781:14)
+    at Object..js (node:internal/modules/cjs/loader:1913:10)
+    at Module.load (node:internal/modules/cjs/loader:1505:32)
+    at Function._load (node:internal/modules/cjs/loader:1309:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+    at node:internal/main/run_main_module:36:49 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 100,
+  expected: 135,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.23.5
+EXIT 1

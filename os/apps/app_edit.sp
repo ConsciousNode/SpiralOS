@@ -37,10 +37,23 @@ return;
 }
 }
 }
+void edit_load_any(int path) {
+if (r8(path) == 47 && r8(path + 1) == 115 && r8(path + 2) == 104 && r8(path + 3) == 101 && r8(path + 4) == 108 && r8(path + 5) == 102 && r8(path + 6) == 47) {
+  int n = abi_fat_read(path, EDIT_BUF, 35000);
+  if (n >= 0) { w8(EDIT_BUF + n, 0); w32(SHARED_ST + 0x08, n); w32(SHARED_ST + 0x0C, 0); w32(SHARED_ST + 0x10, -1); g_cur = 0; g_sel_a = 0; g_sel_b = 0; g_scroll = 0; }
+  return;
+}
+edit_load(path);
+}
 void app_init(int abi, int arg0) {
 if (arg0 == -1) return;
-int len = r32(SHARED_ST + 0x08);
-if (len == 0) edit_load("/src/wm.sp");
+if (r8(APP_LAUNCH_PATH_BUF) != 0) {
+  edit_load_any(APP_LAUNCH_PATH_BUF);
+  w8(APP_LAUNCH_PATH_BUF, 0);
+} else {
+  int len = r32(SHARED_ST + 0x08);
+  if (len == 0) edit_load("/src/wm.sp");
+}
 len = r32(SHARED_ST + 0x08);
 g_cur = 0; g_sel_a = 0; g_sel_b = 0; g_scroll = 0; g_undo_len = len;
 }

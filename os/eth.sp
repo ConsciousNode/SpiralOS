@@ -14,8 +14,8 @@ int eth_snet_rx(int a, int b) { return eth_call(3, a, b); }
 int eth_ping(int ip, int seq) { if (g_eth_mod_fn == 0) return -1; return icall(4, ip, seq, g_eth_mod_fn); }
 int eth_parse_ip(int s) { return eth_call(5, s, 0); }
 void eth_init_drv() {
-  g_eth_info_buf = heap_alloc(64);
-  if (g_eth_info_buf != 0) hal_memset(g_eth_info_buf, 0, 64);
-  g_eth_mod_base = app_load_path("/apps/eth.spir", g_eth_info_buf);
+  g_eth_info_buf = heap_alloc(128);
+  if (g_eth_info_buf != 0) hal_memset(g_eth_info_buf, 0, 128);
+  if (hal_info(0) == 2) g_eth_mod_base = app_load_path("/apps/eth.spir", g_eth_info_buf);
   if (g_eth_mod_base != 0) g_eth_mod_fn = g_eth_mod_base + r32(g_eth_mod_base + 0x34);
 }

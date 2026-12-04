@@ -45,6 +45,7 @@ void audio_hda_stop() {
 
 void audio_idle_poll() {
   if (g_aud_stop_at_ms != 0 && hal_time() >= g_aud_stop_at_ms) audio_hda_stop();
+  if (g_hda_mod_fn != 0) icall(1012, 0, 0, g_hda_mod_fn);
 }
 
 void audio_apply_hw() {
@@ -298,9 +299,27 @@ int audio_tone(int freq_hz, int dur_ms) {
 // ============================================================================
 // Intel HDA Driver Proxy (loads /apps/hda.spir SAPP v2 driver module)
 void hda_init_drv() {
-  g_hda_info_buf = heap_alloc(32);
-  if (g_hda_info_buf != 0) hal_memset(g_hda_info_buf, 0, 32);
-  g_hda_mod_base = app_load_path("/apps/hda.spir", g_hda_info_buf);
+  g_hda_info_buf = heap_alloc(64);
+  if (g_hda_info_buf != 0) hal_memset(g_hda_info_buf, 0, 64);
+  if (hal_info(0) == 2) g_hda_mod_base = app_load_path("/apps/hda.spir", g_hda_info_buf);
   if (g_hda_mod_base != 0) g_hda_mod_fn = g_hda_mod_base + r32(g_hda_mod_base + 0x34);
   audio_load_conf();
+}
+
+int audio_vol_op(int op, int val) {
+  if (g_aud_vol_init == 0) { g_aud_vol = 50; g_aud_mute = 0; g_aud_vol_init = 1; }
+  if (op == 0) return g_aud_vol;
+  if (op == 1) {
+    if (val < 0) val = 0; if (val > 100) val = 100;
+    g_aud_vol = val; audio_apply_hw(); audio_save_conf(); return g_aud_vol;
+  }
+  if (op == 2) return g_aud_mute;
+  if (op == 3) {
+    if (val != 0) g_aud_mute = 1; else g_aud_mute = 0; audio_apply_hw(); audio_save_conf(); return g_aud_mute;
+  }
+  return 0;
+}
+int hda_call(int op, int a, int b) {
+  if (g_hda_mod_fn == 0) return 0;
+  return icall(op, a, b, g_hda_mod_fn);
 }

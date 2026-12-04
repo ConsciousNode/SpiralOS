@@ -1,0 +1,10 @@
+=== SpiralOS Self-Hosting Rebuild Suite (tests/selfhost.js) ===
+  Pristine SPIR Bytecode SHA-256 : cb5defe1d722cd8b1ff30b082e030e21...
+  Pristine 1.44MB Image SHA-256  : 00c2d9c27b4a46dc31ba59d88ad12575...
+  [PASS] Part A: Unmodified self-hosting rebuild is a bit-for-bit fixed point (cb5defe1d722cd8b1ff30b08...)
+  [PASS] Part B (TabComp TC-32): Edited /src/wm.sp -> Compiled -> Rebuilt -> Rebooted -> Title Bar Color=196 (1991 px visible)
+  [PASS] Part C (Hummingbird i586): Edited /src/wm.sp -> Compiled -> Rebuilt (FDC DMA) -> Rebooted -> Title Bar Color=196 (1991 px visible)
+  [PASS] Part D: Rebuilt 1.44 MB image hashes match bit-for-bit across TabComp & Hummingbird!
+    - Rebuilt Image SHA-256 : 29a656242de5f035958dc145a0271545...
+    - Changed Sectors       : [64, 135, 320, 323, 324, 325, 326, 327, 328, 329, 330, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482, 2784, 2786, 2787, 2788, 2789, 2790, 2791] (SPIR header/code + SpiralFS dir & /src/wm.sp sector)
+EXIT 0

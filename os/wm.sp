@@ -29,6 +29,8 @@ const APP_BROWSER  = 14;
 const APP_ZORK     = 20;
 const APP_TRACKER  = 21;
 const APP_SCUMM    = 22;
+const APP_GAMES    = 23;
+const APP_NETCFG   = 24;
 
 int win_used[16];
 int win_app[16];
@@ -85,7 +87,7 @@ void wm_focus(int wid) {
 int wm_open(int app_id, int x, int y, int w, int h, int title_str) {
   // Check if app already has an open window
   for (int i = 0; i < MAX_WINS; i++) {
-    if (win_used[i] == 1 && win_app[i] == app_id) {
+    if (win_used[i] == 1 && win_app[i] == app_id && !(app_id == APP_FILES && g_pending_app_arg == 1)) {
       wm_focus(i);
       return i;
     }
@@ -106,7 +108,7 @@ int wm_open(int app_id, int x, int y, int w, int h, int title_str) {
   win_title[wid] = title_str;
   win_zorder[g_win_count] = wid;
   g_win_count = g_win_count + 1;
-  if (app_id >= 0 && app_id < 24) app_tick_last_ms[app_id] = hal_time();
+  if (app_id >= 0 && app_id < 28) app_tick_last_ms[app_id] = hal_time();
   if (app_path_for_id(app_id) != 0) {
     int lrc = app_attach_to_win(wid, app_id, g_pending_app_arg);
     g_pending_app_arg = 0;
@@ -217,5 +219,18 @@ int wm_hit_win(int mx, int my) {
       }
     }
   }
+  return -1;
+}
+
+int win_info_abi(int a, int b) {
+  if ((b & 0x4000) != 0) return wm_hit_win(a, b & 0x3FFF);
+  if (b == 6) return g_focused_win;
+  if (a < 0 || a >= 16) return -1;
+  if (b == 0) return win_used[a];
+  if (b == 1) return win_app[a];
+  if (b == 2) return win_x[a];
+  if (b == 3) return win_y[a];
+  if (b == 4) return win_w[a];
+  if (b == 5) return win_h[a];
   return -1;
 }

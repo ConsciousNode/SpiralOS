@@ -528,6 +528,8 @@
       </select>
       <select id="sel-nic-mode" class="select-ctrl" title="PCI Ethernet NIC (Bus 1)"><option value="rtl8139">NIC: RTL8139</option><option value="rtl8169">NIC: RTL8101E/8169</option><option value="none">NIC: None</option></select>
       <select id="sel-audio-mode" class="select-ctrl" title="Audio Controller"><option value="sb16">Audio: SB16</option><option value="hda">Audio: Intel HDA</option></select>
+      <select id="sel-hda-codec" class="select-ctrl" title="HDA Codec Model"><option value="default">HDA: Simple</option><option value="laptop">HDA: Laptop</option></select>
+      <button id="btn-hp-jack" class="ctrl-btn" title="Virtual Headphone Jack">HP: Out</button>
       <button id="btn-clip-sync" class="btn" title="Copy OS clipboard to browser (user gesture)">Copy Clip</button>
 
       <label class="toggle-label" title="Port 0x64 reads 0xFF (no 8042 PS/2 controller)">
@@ -2158,6 +2160,7 @@ class PIT8254 {
     if (cycles >= this.nextIrq0Cycle) {
       this.pic.raiseIRQ(0);
       if (this.pc && this.pc.hda) this.pc.hda.tick(((this.reload[0] || 65536) * 1000) / 1193182);
+      if (this.pc && this.pc.ethLan && this.pc.ethLan.router) this.pc.ethLan.router.tick();
       const m = this.mode[0] & 7;
       if (m === 0 || m === 1 || m === 4 || m === 5) {
         this.nextIrq0Tick = Infinity;
@@ -2733,6 +2736,65 @@ class VirtualLanRouter {
     this.icmpReplies = 0;
     this.dhcpOffers = 0;
     this.dhcpAcks = 0;
+    this.dnsQueries = 0;
+    this.shortttlQueries = 0;
+    this.tcpConns = new Map();
+    this.imp = { seed: 1, rng: 1, lossRate: 0, dupRate: 0, reorderRate: 0, delayTicks: 0 };
+    this.txQueue = [];
+    this.tickNow = 0;
+    this.packetLog = [];
+    this.httpPages = this._initHttpPages();
+  }
+  setImpairment(cfg) {
+    const c = cfg || {};
+    const sd = (c.seed >>> 0) || 1;
+    this.imp = {
+      seed: sd, rng: sd,
+      lossRate: c.lossRate || 0,
+      dupRate: c.dupRate || 0,
+      reorderRate: c.reorderRate || 0,
+      delayTicks: c.delayTicks || 0
+    };
+    this.txQueue = [];
+  }
+  _rand() {
+    let x = this.imp.rng >>> 0;
+    x ^= (x << 13) >>> 0;
+    x ^= (x >>> 17) >>> 0;
+    x ^= (x << 5) >>> 0;
+    this.imp.rng = x >>> 0;
+    return (this.imp.rng >>> 0) / 4294967296;
+  }
+  tick() {
+    this.tickNow++;
+    const rem = [];
+    for (const item of this.txQueue) {
+      if (item.due <= this.tickNow) {
+        this.txCount++;
+        this.lan.deliverFromRouter(item.pkt);
+      } else {
+        rem.push(item);
+      }
+    }
+    this.txQueue = rem;
+  }
+  _initHttpPages() {
+    const bmp = new Uint8Array(54 + 4 * 12);
+    const dv = new DataView(bmp.buffer);
+    bmp[0] = 66; bmp[1] = 77; dv.setUint32(2, bmp.length, true); dv.setUint32(10, 54, true);
+    dv.setUint32(14, 40, true); dv.setInt32(18, 4, true); dv.setInt32(22, 4, true);
+    dv.setUint16(26, 1, true); dv.setUint16(28, 24, true);
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+      const o = 54 + y * 12 + x * 3;
+      bmp[o] = 200; bmp[o+1] = (x * 60) & 255; bmp[o+2] = (y * 60) & 255;
+    }
+    return {
+      "/": { status: 200, ctype: "text/html", body: "<!doctype html><html><head><title>Spiral Router</title><style>body{color:#fff;background-color:#112}h1{color:#4f8}a{color:#6cf}</style></head><body><h1>SpiralOS Router Home</h1><p>Welcome to the local virtual router.</p><p><a href=\"/about.html\">About Page</a> | <a href=\"/guide.html\">Guide</a></p><img src=\"/logo.bmp\" alt=\"Spiral Logo\"></body></html>" },
+      "/index.html": { status: 200, ctype: "text/html", body: "<!doctype html><html><head><title>Spiral Router</title></head><body><h1>SpiralOS Router Home</h1><p>Plain HTTP over TCP/IPv4.</p><p><a href=\"/about.html\">Go to About</a></p></body></html>" },
+      "/about.html": { status: 200, ctype: "text/html", body: "<!doctype html><html><head><title>About Router</title></head><body><h1>About Spiral Router</h1><p>Independent RFC 9293/1035/9110 peer.</p><p><a href=\"/index.html\">Back Home</a></p></body></html>" },
+      "/guide.html": { status: 200, ctype: "text/html", body: "<!doctype html><html><head><style>.box{border:1px solid #4f8;padding:4px;margin:4px}</style></head><body><h2>Network Guide</h2><div class=\"box\"><ul><li>DNS: 10.0.2.1</li><li>HTTP: port 80</li></ul></div></body></html>" },
+      "/logo.bmp": { status: 200, ctype: "image/bmp", raw: bmp }
+    };
   }
   _macKey(bytes, off) {
     let k = "";
@@ -2769,7 +2831,23 @@ class VirtualLanRouter {
       this._handleIpv4(frame);
     }
   }
-  _emit(pkt) {
+  _emit(pkt, bypassImp = false) {
+    if (!bypassImp && this.imp && (this.imp.lossRate > 0 || this.imp.dupRate > 0 || this.imp.reorderRate > 0 || this.imp.delayTicks > 0)) {
+      if (this.imp.lossRate > 0 && this._rand() < this.imp.lossRate) return;
+      const delay = this.imp.delayTicks || 0;
+      const extra = (this.imp.reorderRate > 0 && this._rand() < this.imp.reorderRate) ? 3 : 0;
+      if (delay > 0 || extra > 0) {
+        this.txQueue.push({ due: this.tickNow + delay + extra, pkt: new Uint8Array(pkt) });
+        if (this.imp.dupRate > 0 && this._rand() < this.imp.dupRate) {
+          this.txQueue.push({ due: this.tickNow + delay + 1, pkt: new Uint8Array(pkt) });
+        }
+        return;
+      }
+      if (this.imp.dupRate > 0 && this._rand() < this.imp.dupRate) {
+        this.txCount++;
+        this.lan.deliverFromRouter(new Uint8Array(pkt));
+      }
+    }
     this.txCount++;
     this.lan.deliverFromRouter(pkt);
   }
@@ -2834,7 +2912,11 @@ class VirtualLanRouter {
       const dstPort = (f[ipOff + 2] << 8) | f[ipOff + 3];
       if (srcPort === 68 && dstPort === 67 && payLen >= 8 + 240) {
         this._handleDhcp(f, ipOff + 8, payLen - 8);
+      } else if (dstPort === 53 && this._sameIp(f, 30, this.routerIp) && payLen >= 20) {
+        this._handleDns(f, srcPort, ipOff + 8, payLen - 8);
       }
+    } else if (proto === 6 && payLen >= 20 && this._sameIp(f, 30, this.routerIp)) {
+      this._handleTcp(f, ipOff, payLen);
     }
   }
   _handleDhcp(f, off, len) {
@@ -2858,7 +2940,7 @@ class VirtualLanRouter {
     const replyType = (msgType === 1) ? 2 : 5; // OFFER or ACK
     if (replyType === 2) this.dhcpOffers++; else this.dhcpAcks++;
 
-    const dhcpLen = 240 + 32;
+    const dhcpLen = 240 + 38;
     const udpLen = 8 + dhcpLen;
     const ipTot = 20 + udpLen;
     const out = new Uint8Array(14 + ipTot);
@@ -2887,10 +2969,277 @@ class VirtualLanRouter {
     out[q++] = 53; out[q++] = 1; out[q++] = replyType;
     out[q++] = 1;  out[q++] = 4; out.set(this.subnetMask, q); q += 4;
     out[q++] = 3;  out[q++] = 4; out.set(this.routerIp, q); q += 4;
+    out[q++] = 6;  out[q++] = 4; out.set(this.routerIp, q); q += 4;
     out[q++] = 54; out[q++] = 4; out.set(this.routerIp, q); q += 4;
     out[q++] = 51; out[q++] = 4; out[q++] = 0; out[q++] = 0; out[q++] = 0x0E; out[q++] = 0x10;
     out[q++] = 255;
+    this._emit(out, true);
+  }
+  _encodeDnsName(name) {
+    const out = [];
+    for (const lbl of name.split(".")) {
+      if (!lbl.length) continue;
+      out.push(lbl.length);
+      for (let i = 0; i < lbl.length; i++) out.push(lbl.charCodeAt(i) & 0xFF);
+    }
+    out.push(0);
+    return out;
+  }
+  _readDnsName(buf, base, off, len) {
+    const parts = [];
+    let p = off, hops = 0;
+    while (p < len && hops++ < 64) {
+      const n = buf[base + p];
+      if (n === 0) { p++; break; }
+      if ((n & 0xC0) === 0xC0) break;
+      p++;
+      let s = "";
+      for (let i = 0; i < n && p < len; i++) s += String.fromCharCode(buf[base + p++]);
+      parts.push(s.toLowerCase());
+    }
+    return { name: parts.join("."), next: p };
+  }
+  _handleDns(f, clientPort, off, len) {
+    if (len < 12) return;
+    this.dnsQueries++;
+    const txidHi = f[off], txidLo = f[off + 1];
+    const q = this._readDnsName(f, off, 12, len);
+    const qname = q.name;
+    const qEnd = q.next + 4;
+    if (qEnd > len) return;
+    const qBytes = Array.from(f.subarray(off + 12, off + qEnd));
+
+    let flagsHi = 0x81, flagsLo = 0x80;
+    let anCount = 0;
+    const ans = [];
+    const pushA = (owner, ttl, ip4) => {
+      ans.push(...this._encodeDnsName(owner), 0, 1, 0, 1, (ttl>>>24)&255, (ttl>>>16)&255, (ttl>>>8)&255, ttl&255, 0, 4, ...ip4);
+      anCount++;
+    };
+    const pushCname = (owner, ttl, target) => {
+      const tb = this._encodeDnsName(target);
+      ans.push(...this._encodeDnsName(owner), 0, 5, 0, 1, (ttl>>>24)&255, (ttl>>>16)&255, (ttl>>>8)&255, ttl&255, (tb.length>>>8)&255, tb.length&255, ...tb);
+      anCount++;
+    };
+
+    if (qname === "router.local" || qname === "spiral.local" || qname === "home.local") {
+      pushA(qname, 30, [10, 0, 2, 1]);
+    } else if (qname === "www.spiral.local") {
+      pushCname("www.spiral.local", 30, "spiral.local");
+      pushA("spiral.local", 30, [10, 0, 2, 1]);
+    } else if (qname === "chain1.local") {
+      pushCname("chain1.local", 30, "chain2.local");
+      pushCname("chain2.local", 30, "spiral.local");
+      pushA("spiral.local", 30, [10, 0, 2, 1]);
+    } else if (qname === "loop1.local") {
+      pushCname("loop1.local", 30, "loop2.local");
+    } else if (qname === "loop2.local") {
+      pushCname("loop2.local", 30, "loop1.local");
+    } else if (qname === "ptrloop.local") {
+      const selfOff = 12 + qBytes.length;
+      ans.push(0xC0 | ((selfOff >>> 8) & 0x3F), selfOff & 0xFF, 0, 1, 0, 1, 0, 0, 0, 30, 0, 4, 10, 0, 2, 1);
+      anCount = 1;
+    } else if (qname === "servfail.local") {
+      flagsLo = 0x82;
+    } else if (qname === "trunc.local") {
+      flagsHi = 0x83;
+    } else if (qname === "shortttl.local") {
+      this.shortttlQueries++;
+      pushA("shortttl.local", 1, [10, 0, 2, 1]);
+    } else {
+      flagsLo = 0x83;
+    }
+
+    const dns = new Uint8Array(12 + qBytes.length + ans.length);
+    dns[0] = txidHi; dns[1] = txidLo; dns[2] = flagsHi; dns[3] = flagsLo;
+    dns[5] = 1; dns[6] = (anCount >>> 8) & 255; dns[7] = anCount & 255;
+    dns.set(qBytes, 12);
+    dns.set(ans, 12 + qBytes.length);
+
+    const udpLen = 8 + dns.length;
+    const ipTot = 20 + udpLen;
+    const out = new Uint8Array(14 + ipTot);
+    out.set(f.subarray(6, 12), 0);
+    out.set(this.routerMac, 6);
+    out[12] = 0x08; out[13] = 0x00;
+    out[14] = 0x45; out[16] = (ipTot >>> 8) & 255; out[17] = ipTot & 255;
+    out[22] = 64; out[23] = 17;
+    out.set(this.routerIp, 26);
+    out.set(f.subarray(26, 30), 30);
+    const ipSum = this._cksum16(out, 14, 20);
+    out[24] = (ipSum >>> 8) & 255; out[25] = ipSum & 255;
+    out[34] = 0; out[35] = 53;
+    out[36] = (clientPort >>> 8) & 255; out[37] = clientPort & 255;
+    out[38] = (udpLen >>> 8) & 255; out[39] = udpLen & 255;
+    out.set(dns, 42);
+    this._emit(out, true);
+  }
+  _tcpCksum(srcIp, dstIp, tcpSeg) {
+    const len = tcpSeg.length;
+    let sum = 0;
+    for (let i = 0; i < 4; i += 2) sum += (srcIp[i] << 8) | srcIp[i + 1];
+    for (let i = 0; i < 4; i += 2) sum += (dstIp[i] << 8) | dstIp[i + 1];
+    sum += 6 + len;
+    for (let i = 0; i + 1 < len; i += 2) sum += (tcpSeg[i] << 8) | tcpSeg[i + 1];
+    if (len & 1) sum += (tcpSeg[len - 1] << 8);
+    while (sum >>> 16) sum = (sum & 0xFFFF) + (sum >>> 16);
+    return (~sum) & 0xFFFF;
+  }
+  _sendTcpSeg(dstMac, dstIp, sport, dport, seq, ack, flags, payload, mssOpt = 0) {
+    const optLen = mssOpt ? 4 : 0;
+    const hdrLen = 20 + optLen;
+    const payLen = payload ? payload.length : 0;
+    const tcpLen = hdrLen + payLen;
+    const ipTot = 20 + tcpLen;
+    const out = new Uint8Array(14 + ipTot);
+    out.set(dstMac, 0);
+    out.set(this.routerMac, 6);
+    out[12] = 0x08; out[13] = 0x00;
+    out[14] = 0x45; out[16] = (ipTot >>> 8) & 255; out[17] = ipTot & 255;
+    out[22] = 64; out[23] = 6;
+    out.set(this.routerIp, 26);
+    out.set(dstIp, 30);
+    const ipSum = this._cksum16(out, 14, 20);
+    out[24] = (ipSum >>> 8) & 255; out[25] = ipSum & 255;
+    const t = 34;
+    out[t + 0] = (sport >>> 8) & 255; out[t + 1] = sport & 255;
+    out[t + 2] = (dport >>> 8) & 255; out[t + 3] = dport & 255;
+    out[t + 4] = (seq >>> 24) & 255; out[t + 5] = (seq >>> 16) & 255; out[t + 6] = (seq >>> 8) & 255; out[t + 7] = seq & 255;
+    out[t + 8] = (ack >>> 24) & 255; out[t + 9] = (ack >>> 16) & 255; out[t + 10] = (ack >>> 8) & 255; out[t + 11] = ack & 255;
+    out[t + 12] = ((hdrLen / 4) << 4);
+    out[t + 13] = flags & 0x3F;
+    out[t + 14] = 0x7F; out[t + 15] = 0xFF;
+    if (mssOpt) {
+      out[t + 20] = 2; out[t + 21] = 4; out[t + 22] = (mssOpt >>> 8) & 255; out[t + 23] = mssOpt & 255;
+    }
+    if (payLen > 0) out.set(payload, t + hdrLen);
+    const csum = this._tcpCksum(this.routerIp, dstIp, out.subarray(t, t + tcpLen));
+    out[t + 16] = (csum >>> 8) & 255; out[t + 17] = csum & 255;
+    if (this.packetLog.length < 4000) this.packetLog.push({ dir: "tx", tick: this.tickNow, sport, dport, seq: seq>>>0, ack: ack>>>0, flags, len: payLen });
     this._emit(out);
+  }
+  _buildHttpResponse(reqText) {
+    const firstLine = (reqText.split("\r\n")[0] || "").split(" ");
+    const reqPath = firstLine[1] || "/";
+    const enc = (s) => new TextEncoder().encode(s);
+    const mk = (code, reason, hdrs, bodyBytes) => {
+      const h = enc(`HTTP/1.1 ${code} ${reason}\r\n${hdrs}Connection: close\r\n\r\n`);
+      const res = new Uint8Array(h.length + bodyBytes.length);
+      res.set(h, 0); res.set(bodyBytes, h.length);
+      return res;
+    };
+    if (reqPath === "/chunked") {
+      const c1 = "Hello Chunked "; const c2 = "World! 12345";
+      const body = `${c1.length.toString(16)}\r\n${c1}\r\n${c2.length.toString(16)}\r\n${c2}\r\n0\r\n\r\n`;
+      return mk(200, "OK", "Content-Type: text/plain\r\nTransfer-Encoding: chunked\r\n", enc(body));
+    }
+    const redirs = { "/r301": 301, "/r302": 302, "/r303": 303, "/r307": 307, "/r308": 308 };
+    if (redirs[reqPath]) {
+      return mk(redirs[reqPath], "Redirect", "Location: /index.html\r\nContent-Length: 0\r\n", new Uint8Array(0));
+    }
+    if (reqPath === "/loop") {
+      return mk(302, "Found", "Location: /loop\r\nContent-Length: 0\r\n", new Uint8Array(0));
+    }
+    if (reqPath === "/err500") {
+      const b = enc("Internal Server Error");
+      return mk(500, "Internal Server Error", `Content-Type: text/plain\r\nContent-Length: ${b.length}\r\n`, b);
+    }
+    const pg = this.httpPages[reqPath];
+    if (!pg) {
+      const b = enc("404 Not Found");
+      return mk(404, "Not Found", `Content-Type: text/plain\r\nContent-Length: ${b.length}\r\n`, b);
+    }
+    const b = pg.raw ? pg.raw : enc(pg.body);
+    return mk(pg.status, "OK", `Content-Type: ${pg.ctype}\r\nContent-Length: ${b.length}\r\n`, b);
+  }
+  _handleTcp(f, off, len) {
+    const srcIp = f.subarray(26, 30);
+    const dstIp = f.subarray(30, 34);
+    const srcMac = f.subarray(6, 12);
+    if (this._tcpCksum(srcIp, dstIp, f.subarray(off, off + len)) !== 0) return;
+    const sport = (f[off] << 8) | f[off + 1];
+    const dport = (f[off + 2] << 8) | f[off + 3];
+    const seq = ((f[off+4]<<24)|(f[off+5]<<16)|(f[off+6]<<8)|f[off+7]) >>> 0;
+    const ack = ((f[off+8]<<24)|(f[off+9]<<16)|(f[off+10]<<8)|f[off+11]) >>> 0;
+    const doff = ((f[off + 12] >>> 4) & 15) * 4;
+    const flags = f[off + 13];
+    if (doff < 20 || doff > len) return;
+    const pay = f.subarray(off + doff, off + len);
+    if (this.packetLog.length < 4000) this.packetLog.push({ dir: "rx", tick: this.tickNow, sport, dport, seq, ack, flags, len: pay.length });
+
+    const key = `${srcIp.join(".")}:${sport}->${dport}`;
+    const isSyn = (flags & 0x02) !== 0;
+    const isAck = (flags & 0x10) !== 0;
+    const isFin = (flags & 0x01) !== 0;
+    const isRst = (flags & 0x04) !== 0;
+
+    if (isRst) { this.tcpConns.delete(key); return; }
+    if (dport !== 80 && dport !== 9000 && dport !== 9001) {
+      if (isSyn) this._sendTcpSeg(srcMac, srcIp, dport, sport, 0, (seq + 1) >>> 0, 0x14, null);
+      return;
+    }
+    if (isSyn && !isAck) {
+      const iss = (0x10000000 + ((sport * 7919) & 0xFFFF)) >>> 0;
+      const conn = {
+        srcMac: new Uint8Array(srcMac), srcIp: new Uint8Array(srcIp),
+        sport, dport,
+        rcvNxt: (seq + 1) >>> 0,
+        sndNxt: (iss + 1) >>> 0,
+        rxChunks: [], rxTotal: 0, httpDone: false, vanished: false
+      };
+      this.tcpConns.set(key, conn);
+      this._sendTcpSeg(srcMac, srcIp, dport, sport, iss, conn.rcvNxt, 0x12, null, 1460);
+      return;
+    }
+    const conn = this.tcpConns.get(key);
+    if (!conn) return;
+    if (conn.vanished) return;
+    if (pay.length > 0) {
+      if (seq === conn.rcvNxt) {
+        conn.rcvNxt = (conn.rcvNxt + pay.length) >>> 0;
+        if (dport === 9000) {
+          let p = 0;
+          while (p < pay.length) {
+            const ch = pay.subarray(p, Math.min(pay.length, p + 1024));
+            this._sendTcpSeg(conn.srcMac, conn.srcIp, dport, sport, conn.sndNxt, conn.rcvNxt, 0x18, ch);
+            conn.sndNxt = (conn.sndNxt + ch.length) >>> 0;
+            p += ch.length;
+          }
+        } else if (dport === 9001) {
+          conn.vanished = true;
+          return;
+        } else if (dport === 80 && !conn.httpDone) {
+          conn.rxChunks.push(new Uint8Array(pay));
+          conn.rxTotal += pay.length;
+          const full = new Uint8Array(conn.rxTotal);
+          let o = 0; for (const c of conn.rxChunks) { full.set(c, o); o += c.length; }
+          const txt = new TextDecoder().decode(full);
+          if (txt.includes("\r\n\r\n")) {
+            conn.httpDone = true;
+            const resp = this._buildHttpResponse(txt);
+            let p = 0;
+            while (p < resp.length) {
+              const ch = resp.subarray(p, Math.min(resp.length, p + 1024));
+              this._sendTcpSeg(conn.srcMac, conn.srcIp, dport, sport, conn.sndNxt, conn.rcvNxt, 0x18, ch);
+              conn.sndNxt = (conn.sndNxt + ch.length) >>> 0;
+              p += ch.length;
+            }
+            this._sendTcpSeg(conn.srcMac, conn.srcIp, dport, sport, conn.sndNxt, conn.rcvNxt, 0x11, null);
+            conn.sndNxt = (conn.sndNxt + 1) >>> 0;
+          } else {
+            this._sendTcpSeg(conn.srcMac, conn.srcIp, dport, sport, conn.sndNxt, conn.rcvNxt, 0x10, null);
+          }
+        }
+      } else {
+        this._sendTcpSeg(conn.srcMac, conn.srcIp, dport, sport, conn.sndNxt, conn.rcvNxt, 0x10, null);
+      }
+    }
+    if (isFin) {
+      if (seq + pay.length === conn.rcvNxt) conn.rcvNxt = (conn.rcvNxt + 1) >>> 0;
+      this._sendTcpSeg(conn.srcMac, conn.srcIp, dport, sport, conn.sndNxt, conn.rcvNxt, 0x11, null);
+      conn.sndNxt = (conn.sndNxt + 1) >>> 0;
+      this.tcpConns.delete(key);
+    }
   }
 }
 
@@ -3257,10 +3606,22 @@ class IntelHDADevice {
     this.audioCtx = null;
     this.nextPlayTime = 0;
     this.codecProfile = "default";
+    this.hpPlugged = false;
+    this.customGraph = null;
+    this.verbLog = [];
     this.reset();
   }
   setCodecProfile(profile) {
     this.codecProfile = profile || "default";
+    if (profile !== "custom") this.customGraph = null;
+  }
+  setHeadphonePlugged(plugged) {
+    this.hpPlugged = !!plugged;
+  }
+  loadCodecGraph(graph) {
+    this.customGraph = graph;
+    this.codecProfile = "custom";
+    this.verbLog = [];
   }
   reset() {
     this.gctl = 0;
@@ -3290,6 +3651,8 @@ class IntelHDADevice {
     this.replayAccumMs = 0;
     this.bufDurationMs = 0;
     this.pcmCapture = [];
+    this.verbLog = [];
+    this.widgetState = {};
   }
   _rd32(phys) {
     if (phys + 3 >= this.pc.ramSize) return 0;
@@ -3302,6 +3665,148 @@ class IntelHDADevice {
     this.pc.ram[phys+2] = (v >>> 16) & 0xFF;
     this.pc.ram[phys+3] = (v >>> 24) & 0xFF;
   }
+  _handleLaptopVerb(cad, nid, verb12, verb4, param8, param16) {
+    // Laptop-style codec: VID 0x10EC0269, AFG=1, widgets 2..9:
+    // 2: DAC0, 3: Unconnected Pin, 4: Mic Pin, 5: Mixer [2,4],
+    // 6: Selector (long-form conn list w/ range: [2, range..5] -> [2,3,4,5]),
+    // 7: Internal Speaker Pin (EAPD, <- [6]), 8: Headphone Pin (Presence Detect, <- [6]), 9: Unreachable DAC
+    if (verb12 === 0xF00) {
+      if (nid === 0) {
+        if (param8 === 0x00) return 0x10EC0269;
+        if (param8 === 0x02) return 0x00100100;
+        if (param8 === 0x04) return 0x00010001;
+      } else if (nid === 1) {
+        if (param8 === 0x04) return 0x00020008;
+        if (param8 === 0x05) return 0x00000001;
+        if (param8 === 0x08) return 0x00010001;
+        if (param8 === 0x0A) return 0x00020060;
+        if (param8 === 0x0B) return 0x00000001;
+      } else if (nid === 2 || nid === 9) {
+        if (param8 === 0x09) return 0x0000041D;
+        if (param8 === 0x0A) return 0x00020060;
+        if (param8 === 0x0B) return 0x00000001;
+        if (param8 === 0x12) return 0x80033F1F;
+      } else if (nid === 3) {
+        if (param8 === 0x09) return 0x00400111;
+        if (param8 === 0x0C) return 0x00000010;
+        if (param8 === 0x0E) return 0x00000001;
+      } else if (nid === 4) {
+        if (param8 === 0x09) return 0x00400101;
+        if (param8 === 0x0C) return 0x00000020;
+        if (param8 === 0x0E) return 0x00000000;
+      } else if (nid === 5) {
+        if (param8 === 0x09) return 0x00200507;
+        if (param8 === 0x0D) return 0x80031F0F;
+        if (param8 === 0x12) return 0x80033F1F;
+        if (param8 === 0x0E) return 0x00000002;
+      } else if (nid === 6) {
+        if (param8 === 0x09) return 0x00300507;
+        if (param8 === 0x0D) return 0x80031F0F;
+        if (param8 === 0x12) return 0x80033F1F;
+        if (param8 === 0x0E) return 0x00000082;
+      } else if (nid === 7) {
+        if (param8 === 0x09) return 0x00400515;
+        if (param8 === 0x0C) return 0x00010010;
+        if (param8 === 0x12) return 0x80033F1F;
+        if (param8 === 0x0E) return 0x00000001;
+      } else if (nid === 8) {
+        if (param8 === 0x09) return 0x00400515;
+        if (param8 === 0x0C) return 0x0000001C;
+        if (param8 === 0x12) return 0x80033F1F;
+        if (param8 === 0x0E) return 0x00000001;
+      }
+      return 0;
+    }
+    if (verb12 === 0xF02) {
+      if (nid === 3) return 0x00000002;
+      if (nid === 5) return 0x00000402;
+      if (nid === 6 && param8 === 0) return ((0x8005 << 16) | 0x0002) >>> 0;
+      if (nid === 7) return 0x00000006;
+      if (nid === 8) return 0x00000006;
+      return 0;
+    }
+    if (verb12 === 0xF1C) {
+      if (nid === 3) return 0x411111F0;
+      if (nid === 4) return 0x01A19020;
+      if (nid === 7) return 0x90170110;
+      if (nid === 8) return 0x0221401F;
+      return 0;
+    }
+    if (verb12 === 0xF09) {
+      if (nid === 8) return this.hpPlugged ? 0x80000000 : 0x00000000;
+      return 0;
+    }
+    if (!this.widgetState) this.widgetState = {};
+    if (!this.widgetState[nid]) this.widgetState[nid] = {};
+    const ws = this.widgetState[nid];
+    if (verb12 === 0x705) { ws.power = param8; this.verbLog.push({ nid, verb: 0x705, param: param8 }); return 0; }
+    if (verb12 === 0x701) { ws.sel = param8; this.verbLog.push({ nid, verb: 0x701, param: param8 }); return 0; }
+    if (verb12 === 0x706) { ws.streamCh = param8; if (nid === 2) this.codecState.dacStreamCh = param8; this.verbLog.push({ nid, verb: 0x706, param: param8 }); return 0; }
+    if (verb12 === 0x707) { ws.pinCtrl = param8; this.codecState.pinCtrl = param8; if (nid === 7) this.codecState.pin4Ctrl = param8; this.verbLog.push({ nid, verb: 0x707, param: param8 }); return 0; }
+    if (verb12 === 0x70C) { ws.eapd = param8; this.codecState.pinEapd = param8; if (nid === 7) this.codecState.pin4Eapd = param8; this.verbLog.push({ nid, verb: 0x70C, param: param8 }); return 0; }
+    if (verb4 === 0x2) { ws.fmt = param16; if (nid === 2) this.codecState.dacFmt = param16; this.verbLog.push({ nid, verb: 0x2, param: param16 }); return 0; }
+    if (verb4 === 0x3) {
+      ws.amp = param16;
+      if (nid === 2) { this.codecState.dacGain = param16 & 0x7F; this.codecState.dacMute = (param16 >>> 7) & 1; }
+      this.verbLog.push({ nid, verb: 0x3, param: param16 });
+      return 0;
+    }
+    return 0;
+  }
+  _handleCustomGraphVerb(cad, nid, verb12, verb4, param8, param16) {
+    const g = this.customGraph;
+    if (!g || cad !== (g.cad || 0)) return 0;
+    if (verb12 === 0xF00) {
+      if (nid === 0) {
+        if (param8 === 0x00) return g.vid >>> 0;
+        if (param8 === 0x02) return (g.rev || 0x00100000) >>> 0;
+        if (param8 === 0x04) return (((g.afgNid || 1) << 16) | 1) >>> 0;
+      } else if (nid === (g.afgNid || 1)) {
+        if (param8 === 0x04) return (((g.wStart || 2) << 16) | (g.widgets.length & 0xFF)) >>> 0;
+        if (param8 === 0x05) return 0x00000001;
+        if (param8 === 0x08) return (g.fgCap || 0x00010001) >>> 0;
+        if (param8 === 0x0A) return (g.fgPcm || 0x00020060) >>> 0;
+        if (param8 === 0x0B) return (g.fgFmt || 0x00000001) >>> 0;
+      } else {
+        const w = g.widgetMap && g.widgetMap.get(nid);
+        if (!w) return 0;
+        if (param8 === 0x09) return (w.cap || 0) >>> 0;
+        if (param8 === 0x0A) return (w.pcm || 0) >>> 0;
+        if (param8 === 0x0B) return (w.fmt || 0) >>> 0;
+        if (param8 === 0x0C) return (w.pincap || 0) >>> 0;
+        if (param8 === 0x0D) return (w.inamp || 0) >>> 0;
+        if (param8 === 0x0E) return (w.clen || 0) >>> 0;
+        if (param8 === 0x12) return (w.outamp || 0) >>> 0;
+      }
+      return 0;
+    }
+    if (verb12 === 0xF02) {
+      const w = g.widgetMap && g.widgetMap.get(nid);
+      if (!w || !w.connWords) return 0;
+      const isLong = ((w.clen || 0) >>> 7) & 1;
+      const idx = isLong ? (param8 >>> 1) : (param8 >>> 2);
+      return (w.connWords[idx] || 0) >>> 0;
+    }
+    if (verb12 === 0xF1C) {
+      const w = g.widgetMap && g.widgetMap.get(nid);
+      return w ? ((w.pindef || 0) >>> 0) : 0;
+    }
+    if (verb12 === 0xF09) {
+      const w = g.widgetMap && g.widgetMap.get(nid);
+      if (w && w.sense !== undefined) return w.sense >>> 0;
+      return this.hpPlugged ? 0x80000000 : 0;
+    }
+    if (verb12 === 0x705 || verb12 === 0x701 || verb12 === 0x706 || verb12 === 0x707 || verb12 === 0x70C) {
+      this.verbLog.push({ nid, verb: verb12, param: param8 });
+      if (verb12 === 0x70C) this.codecState.pinEapd = param8;
+      return 0;
+    }
+    if (verb4 === 0x2 || verb4 === 0x3) {
+      this.verbLog.push({ nid, verb: verb4, param: param16 });
+      return 0;
+    }
+    return 0;
+  }
   _handleVerb(cmd) {
     const cad = (cmd >>> 28) & 0x0F;
     const nid = (cmd >>> 20) & 0x7F;
@@ -3312,6 +3817,12 @@ class IntelHDADevice {
     if (cad !== 0) return 0;
     this.codecState.verbsHandled++;
     const prof = this.codecProfile || "default";
+    if (prof === "custom" && this.customGraph) {
+      return this._handleCustomGraphVerb(cad, nid, verb12, verb4, param8, param16);
+    }
+    if (prof === "laptop") {
+      return this._handleLaptopVerb(cad, nid, verb12, verb4, param8, param16);
+    }
     if (prof === "mic_first") {
       // Codec graph C: Input ADC (0x02), Mic Pin (0x03), Output DAC (0x04), Mixer (0x05), Speaker Pin EAPD (0x06)
       if (verb12 === 0xF00) {

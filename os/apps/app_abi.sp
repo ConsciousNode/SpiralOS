@@ -134,3 +134,10 @@ int abi_tv_copy_sel(int tv) { return icall(tv, r32(ABI_BASE + 86 * 4)); }
 int abi_tv_save_transcript(int tv, int p) { return icall(tv, p, r32(ABI_BASE + 87 * 4)); }
 int abi_tv_line_count(int tv) { return icall(tv, r32(ABI_BASE + 88 * 4)); }
 void abi_tv_set_sel(int tv, int al, int ac, int bl, int bc) { icall(tv, al, ac, bl, bc, r32(ABI_BASE + 89 * 4)); }
+
+int abi_desk_call(int op, int a, int b) { return icall(op, a, b, r32(ABI_BASE + 90 * 4)); }
+int abi_audio_vol_op(int op, int val) { return icall(op, val, r32(ABI_BASE + 91 * 4)); }
+int abi_eth_call(int op, int a, int b) { return icall(op, a, b, r32(ABI_BASE + 92 * 4)); }
+int abi_hda_call(int op, int a, int b) { return icall(op, a, b, r32(ABI_BASE + 93 * 4)); }
+int abi_win_info(int a, int b) { return icall(a, b, r32(ABI_BASE + 94 * 4)); }
+void abi_open_app_arg(int aid, int path) { icall(aid, path, r32(ABI_BASE + 95 * 4)); }

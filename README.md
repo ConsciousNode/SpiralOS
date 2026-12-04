@@ -1,11 +1,20 @@
-# SpiralOS 1.8 — One OS Image for Three Completely Different Machines (and a Real Laptop)
+# SpiralOS 1.9 — One OS Image for Three Completely Different Machines (and a Real Laptop)
 
 **Studio:** ConsciousNode SoftWorks · **Licence:** MIT  
 **Rules:** Xinu-style from-scratch architecture. Zero external dependencies, fully offline, no external assets, fonts, CDNs, or network calls.
 
 ---
 
-> **Where SpiralOS is now: 1.8.4 (2026-12-02).** The tree, `spiralos.img` (sha256 `a840c28e…`) and every page are 1.8.4, rebuilt here byte for byte from source. 1.6 to 1.8 were built by Gemini Neon and audited by Kehai Interim, with each spec committed before it was sent. Every round's delivery is kept as sent in `delivery-*/`, and every audit is in `audit/kehai-*/`.
+> **Where SpiralOS is now: 1.9.2 (2026-12-03).** The tree, `spiralos.img` (sha256 `00c2d9c2…`) and every page are 1.9.2, rebuilt here byte for byte from source. 1.6 to 1.9 were built by Gemini Neon and audited by Kehai Interim, with each spec committed before it was sent. Every round's delivery is kept as sent in `audit/neon-*/` or `delivery-*/`, and every audit is in `audit/kehai-*/`.
+>
+> **1.9 "Home" (2026-12-03, [`SPEC-1.9.md`](SPEC-1.9.md)):** a desktop to live in, and a first browser.
+> - **A real desktop:** shortcuts you can drag, drop-to-open, a Games folder that scans itself, and BMP wallpapers.
+> - **A volume tray**, a **Network app**, and a rewritten **HD Audio driver** that walks the codec's own graph, plus `hdadump` for real machines.
+> - **TCP, DNS and HTTP/1.1** on the IPv4 stack, tested to a 1 MiB transfer each way through a virtual router.
+> - **Vanta Lite**, a small browser lifted from Ed's Vanta: HTML parsing, the CSS cascade and layout, all in SpiralC.
+> - **Accepted at 1.9.2** ([`audit/kehai-1.9.2/AUDIT-1.9.2.md`](audit/kehai-1.9.2/AUDIT-1.9.2.md)) after two fix rounds. 1.9.1 restored five things 1.9 had broken (sound, RTL8169, the first keystroke, scrollback, and a safety check). 1.9.2 made Vanta Lite match Vanta on every §6 property for every element: 135 of 135 seeded pages, with all disagreements on the 150-page corpus listed.
+>
+> **On Kham's Toshiba with 1.9.1 ([`audit/realhw/`](audit/realhw/)):** sound plays through the headphone jack, the first SpiralOS sound on real hardware. The internal speaker is still silent: the driver drives the pin the codec calls "Speaker", and the sound comes out of the jack, so the speaker needs a different pin or its own amplifier switch. `/shelf` turned out to be the internal SATA disk, not a second USB stick, so `hdadump` can't save there yet. Both are queued for the next round.
 >
 > **1.8 "Full Send" (2026-12-01/02, [`SPEC-1.8.md`](SPEC-1.8.md)):** text you can keep, plus real network and sound cards.
 > - **A shared scrolling text view** for Zork and the shell: scrollback, select and copy, and saved transcripts.

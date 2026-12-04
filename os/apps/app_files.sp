@@ -95,7 +95,7 @@ void app_init(int abi, int arg0) {
     return;
   }
   g_sel = 0; g_scroll = 0; g_modal = 0; g_in_len = 0;
-  g_view_shelf = 0; g_shelf_cnt = 0;
+  if (arg0 == 1) g_view_shelf = 1; else g_view_shelf = 0; g_shelf_cnt = 0;
   g_shelf_dir = abi_heap_alloc(128);
   g_shelf_path = abi_heap_alloc(128);
   g_status_msg = abi_heap_alloc(64);
@@ -129,7 +129,7 @@ void app_draw(int x, int y, int w, int h) {
     }
     gui_draw_vscroll(w - 8, 25, h - 43, g_scroll, max_show, tot);
     wbtn(56, h - 15, 38, 11, "+New", 0);
-    wbtn(98, h - 15, 42, 11, "->Shf", 0);
+    wbtn(98, h - 15, 42, 11, "->Shf", 0); wbtn(142, h - 15, 24, 11, "+2", 0);
     wnum(6, h - 13, abi_fs_free() / 1024, 14); wstr(36, h - 13, "KB", 11);
   } else {
     fm_refresh_shelf();
@@ -212,6 +212,10 @@ void app_click(int wid, int rx, int ry) {
     fm_copy_selected();
     return;
   }
+  if (ry >= 100 && rx >= 142 && rx < 168) {
+    abi_open_app_arg(1, 1);
+    return;
+  }
   if (ry >= 14 && ry <= 24) {
     if (rx >= 4 && rx < 38) {
       if (g_view_shelf == 0) abi_fs_write("/home/note.txt", "SpiralOS Note\n", 14);
@@ -234,9 +238,19 @@ void app_click(int wid, int rx, int ry) {
       return;
     }
   }
+  int fdir = "/home"; if (g_view_shelf != 0) fdir = g_shelf_dir; abi_desk_call(12, wid, fdir);
   if (ry >= 25) {
     int row = (ry - 26) / 10;
-    if (row >= 0) g_sel = g_scroll + row;
+    if (row >= 0) {
+      g_sel = g_scroll + row;
+      if (g_view_shelf == 0) {
+        int fidx = abi_fs_nth(g_sel);
+        if (fidx >= 0) abi_desk_call(11, wid, abi_fs_entry_ptr(fidx));
+      } else if (g_shelf_cnt > 0 && g_sel < g_shelf_cnt) {
+        fm_build_shelf_item_path(g_sel);
+        abi_desk_call(11, wid, g_shelf_path);
+      }
+    }
   }
 }
 

@@ -25,6 +25,7 @@ int g_mouse_x;
 int g_mouse_y;
 int g_mouse_btn;
 int g_prev_btn;
+int g_key_mods;
 
 int g_launcher_scroll;
 int g_launcher_sel;
@@ -113,13 +114,31 @@ void open_app_by_id(int app_id) {
   if (app_id == APP_ZORK)     wm_open(APP_ZORK,     18, 16, 284, 164, "Z-Machine (v3-v8)");
   if (app_id == APP_TRACKER)  wm_open(APP_TRACKER,  20, 18, 280, 158, "SpiralTracker (MOD)");
   if (app_id == APP_SCUMM)    wm_open(APP_SCUMM,    18, 16, 284, 164, "SCUMM v5");
+  if (app_id == APP_GAMES)    wm_open(APP_GAMES,    44, 22, 232, 134, "Games");
+  if (app_id == APP_NETCFG)   wm_open(APP_NETCFG,   22, 16, 276, 156, "Network");
   if (app_id == APP_ABOUT)    wm_open(APP_ABOUT,    24, 24, 272, 108, "About SpiralOS");
-  if (app_id == APP_BROWSER || app_id == APP_ZORK || app_id == APP_TRACKER || app_id == APP_ABOUT || app_id < 1 || app_id > 21 || app_id == 15) return;
+  if (app_id == APP_BROWSER || app_id == APP_ZORK || app_id == APP_TRACKER || app_id == APP_SCUMM || app_id == APP_GAMES || app_id == APP_NETCFG || app_id == APP_ABOUT || app_id < 1 || app_id > 24 || app_id == 15) return;
   int ts = "SpiralFiles\0SpiralEdit\0SpiralSh\0SpiralBuild\0SpiralPaint\0SpiralCalc\0SpiralMon\0SpiralTheme\0SpiralView\0SpiralSnake\0SpiralBlocks\0SpiralChat\0SpiralSend\0\0\0Notes\0Clock & Cal\0Solitaire\0About SpiralOS";
   int t = ts;
   for (int ti = 1; ti < app_id; ti++) t = t + hal_strlen(t) + 1;
   int gp = ",+I_1-ff55kS;1aYA/MR}.3TgJOOF4JOM17S?0H\\Q09W48_Q=:UP0.qe--7O/,mi>-cg+*{qC7[Q" + (app_id - 1) * 4;
   wm_open(app_id, (r8(gp) - 35) << 1, (r8(gp + 1) - 35) << 1, ((r8(gp + 2) - 35) << 1) + 80, (r8(gp + 3) - 35) << 1, t);
+}
+
+void open_app_with_arg(int app_id, int arg) {
+  if (app_id == APP_FILES && arg == 1) {
+    g_pending_app_arg = 1;
+    wm_open(APP_FILES, 118, 22, 198, 132, "SpiralFiles 2");
+    return;
+  }
+  if (arg != 0) {
+    int pl = hal_strlen(arg); if (pl > 60) pl = 60;
+    hal_memcpy(0x047B40, arg, pl); w8(0x047B40 + pl, 0);
+    for (int i = 0; i < MAX_WINS; i++) {
+      if (win_used[i] == 1 && win_app[i] == app_id) { wm_close(i); break; }
+    }
+  }
+  open_app_by_id(app_id);
 }
 
 void app_draw_browser(int x, int y, int w, int h) {
@@ -190,6 +209,7 @@ void wm_clamp_geom(int fw, int nx, int ny, int nw, int nh) {
 }
 
 void dispatch_focused_key(int ascii, int vk, int mods) {
+  if (desk_call(8, ascii, vk) != 0) return;
   g_caret_reset_ms = hal_time();
 
   // 1. Launcher toggle: Win/Super (vk == 91) or Ctrl+Esc (vk == 27 && (mods & 2))
@@ -378,19 +398,20 @@ void draw_desktop_scene() {
   hal_str(282, 2, NUM_STR_BUF, thm_taskbar_fg, -1);
 
   // 2. Wallpaper & Desktop Shortcut Icons
-  gui_draw_wallpaper();
-
-  for (int di = 0; di < 4; di++) {
-    int dy = 18 + di * 30;
-    int l1 = "Files"; int l2 = "Calc";
-    if (di == 1) { l1 = "Edit"; l2 = "Mon"; }
-    if (di == 2) { l1 = "Shell"; l2 = "Chat"; }
-    if (di == 3) { l1 = "Build"; l2 = "Web"; }
-    gui_draw_icon(6, dy, r8("FESB" + di) - 64, l1);
-    gui_draw_icon(280, dy, r8("CMCT" + di) - 64, l2);
+  if (desk_call(1, 0, 0) == 0) gui_draw_wallpaper();
+  if (desk_call(2, 0, 0) == 0) {
+    for (int di = 0; di < 4; di++) {
+      int dy = 18 + di * 30;
+      int l1 = "Files"; int l2 = "Calc";
+      if (di == 1) { l1 = "Edit"; l2 = "Mon"; }
+      if (di == 2) { l1 = "Shell"; l2 = "Chat"; }
+      if (di == 3) { l1 = "Build"; l2 = "Web"; }
+      gui_draw_icon(6, dy, r8("FESB" + di) - 64, l1);
+      gui_draw_icon(280, dy, r8("CMCT" + di) - 64, l2);
+    }
+    gui_draw_icon(6, 138, 15, "Paint");
+    gui_draw_icon(280, 138, 19, "Game");
   }
-  gui_draw_icon(6, 138, 15, "Paint");
-  gui_draw_icon(280, 138, 19, "Game");
 
   app_run_ticks();
 
@@ -472,6 +493,7 @@ void draw_desktop_scene() {
     }
   }
 
+  desk_call(3, g_mouse_x, g_mouse_y);
   // 6. Mouse Pointer
   gui_draw_cursor(g_mouse_x, g_mouse_y);
 }
@@ -489,6 +511,7 @@ void handle_mouse_down(int mx, int my) {
     g_ctx_open = 0;
   }
 
+  if (desk_call(4, mx, my) != 0) return;
   if (my < 12) {
     if (mx >= 2 && mx < 54) {
       g_launcher_open = 1 - g_launcher_open;
@@ -562,18 +585,21 @@ void handle_mouse_down(int mx, int my) {
     return;
   }
 
-  if (my >= 16 && my < 168 && mx >= 4 && mx <= 40) open_app_by_id((my - 16) / 30 + 1);
-  if (mx >= 276 && mx <= 316) {
-    int slot = (my - 16) / 30;
-    if (slot == 0) open_app_by_id(APP_CALC);
-    if (slot == 1) open_app_by_id(APP_SYSMON);
-    if (slot == 2) open_app_by_id(APP_CHAT);
-    if (slot == 3) open_app_by_id(APP_BROWSER);
-    if (my >= 136 && my < 168) open_app_by_id(APP_SNAKE);
+  if (g_desk_mod_fn == 0) {
+    if (my >= 16 && my < 168 && mx >= 4 && mx <= 40) open_app_by_id((my - 16) / 30 + 1);
+    if (mx >= 276 && mx <= 316) {
+      int slot = (my - 16) / 30;
+      if (slot == 0) open_app_by_id(APP_CALC);
+      if (slot == 1) open_app_by_id(APP_SYSMON);
+      if (slot == 2) open_app_by_id(APP_CHAT);
+      if (slot == 3) open_app_by_id(APP_BROWSER);
+      if (my >= 136 && my < 168) open_app_by_id(APP_SNAKE);
+    }
   }
 }
 
 void handle_right_click(int mx, int my) {
+  if (desk_call(7, mx, my) != 0) return;
   int wid = wm_hit_win(mx, my);
   if (wid < 0) return;
   int app = win_app[wid];
@@ -642,12 +668,15 @@ int main() {
 
   w32(VMRAM_STATUS + 0x00, 0x53504F53);
   eth_init_drv();
+  desk_init_drv();
+  if (g_eth_info_buf != 0 && r32(g_eth_info_buf) != 0 && r32(g_eth_info_buf + 32) != 0 && r32(g_eth_info_buf + 12) == 0) open_app_by_id(APP_NETCFG);
   w32(VMRAM_STATUS + 0x1E * 4, wm_active_title_color());
 
   boot_splash();
 
   while (1) {
     net_poll();
+    audio_idle_poll();
     app_run_ticks();
     poll_mouse_diag();
 
@@ -671,9 +700,11 @@ int main() {
       handle_right_click(g_mouse_x, g_mouse_y);
     }
 
+    if (g_desk_shm != 0) { w32(g_desk_shm + 16, g_mouse_x); w32(g_desk_shm + 20, g_mouse_y); w32(g_desk_shm + 36, g_key_mods); }
     if ((g_mouse_btn & 1) != 0) {
       if ((g_prev_btn & 1) == 0) {
         handle_mouse_down(g_mouse_x, g_mouse_y);
+      } else if (desk_call(5, g_mouse_x, g_mouse_y) != 0) {
       } else if (g_drag_win >= 0) {
         int dw = g_drag_win;
         if (g_drag_mode == 1) wm_clamp_geom(dw, g_mouse_x - g_drag_ox, g_mouse_y - g_drag_oy, win_w[dw], win_h[dw]);
@@ -691,6 +722,7 @@ int main() {
         }
       }
     } else {
+      if ((g_prev_btn & 1) != 0) desk_call(6, g_mouse_x, g_mouse_y);
       g_drag_win = -1;
       g_drag_mode = 0;
     }
@@ -699,8 +731,9 @@ int main() {
     while (1) {
       int kev = hal_key();
       if (kev == 0) break;
+      g_key_mods = (kev >> 24) & 0xFF;
       if ((kev >> 16) & 1) {
-        dispatch_focused_key(kev & 0xFF, (kev >> 8) & 0xFF, (kev >> 24) & 0xFF);
+        dispatch_focused_key(kev & 0xFF, (kev >> 8) & 0xFF, g_key_mods);
       }
     }
 

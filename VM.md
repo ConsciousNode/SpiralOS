@@ -184,3 +184,17 @@ Added after `SYS_AUDIO_WRITE` (`27`) for PCI enumeration, claimed-device hardwar
 | `32` | `SYS_PCI_BAR_INFO` | `sys(32, handle, bar_idx, query) -> u32 \| -1` | Query recorded BAR (`0..5`): `query=0` masked base address, `query=1` size in bytes (write-all-ones sizing), `query=2` type (`1`=I/O, `0`=MMIO), `query=3` raw BAR dword, `query=4` `(header_type << 16) \| (irq_pin << 8) \| irq_line` |
 | `33` | `SYS_HW_IO` | `sys(33, op, addr, val, ...) -> u32 \| -1` | x86 hardware I/O for PCI drivers (`-1` on TabComp/Triton): `0..2`=`inb/inw/inl`, `3..5`=`outb/outw/outl` (**restricted strictly to I/O BAR ranges of PCI devices claimed via `SYS_PCI_CFG_WRITE(hdl, 4, cmd)`**; any other port returns `-1`), `6..8`=`mmio_r8/16/32`, `9..11`=`mmio_w8/16/32` (auto-maps 4 MB page), `12`=`vm_to_phys(vm_ptr)`, `13`=`hda_register(mmio, rate, bdl_vm, pcm_vm)`, `14`=`hda_set_flags(flags)` |
 | `34` | `SYS_CLIP_IO` | `sys(34, cmd, buf_vm_ptr, len) -> n \| -1` | Browser host clipboard device (`cmd=0` probe -> `1` if present / `0` on bare-metal x86; `cmd=1` guest->host write; `cmd=2` host->guest read). Hummingbird: I/O ports `0x02B0..0x02B4` (`0x02B4 == 0xC1`); TabComp: TC-32 syscall `42`; Triton: Ports `33..35`. |
+
+---
+
+## 7. SpiralOS 1.9 Socket Operations (`35..39`)
+
+Apps never touch raw Ethernet frames. Client TCP sockets (RFC 9293 + RFC 6298, implemented in SpiralC inside `/apps/eth.spir`) are exposed to apps via ABI slot `92` (`abi_eth_call(op, a, b)`) using operation numbers `35..39` (continuing directly after 1.8's last syscall `34`):
+
+| Op ID | Name | Signature | Description |
+| :--- | :--- | :--- | :--- |
+| `35` | `SOCK_CONNECT` | `abi_eth_call(35, ipv4_be, port) -> fd \| -err` | Open a client TCP connection (`3`-way handshake with MSS option `1460`, RFC 6298 RTO backoff); returns socket descriptor `0..3`, `-104` on RST, or `-110` on timeout |
+| `36` | `SOCK_SEND` | `abi_eth_call(36, fd, args_ptr) -> bytes \| -err` | Send `r32(args_ptr + 4)` bytes from `r32(args_ptr + 0)` honoring peer `snd_wnd`, MSS segmentation, and RFC 6298 retransmission |
+| `37` | `SOCK_RECV` | `abi_eth_call(37, fd, args_ptr) -> bytes \| 0 \| -11` | Read up to `r32(args_ptr + 4)` in-order bytes into `r32(args_ptr + 0)` from the 16 KB RX ring; returns `0` on EOF (`CLOSE_WAIT`/`TIME_WAIT`/`CLOSED`) or `-11` (`EAGAIN`) if no data yet |
+| `38` | `SOCK_CLOSE` | `abi_eth_call(38, fd, 0) -> 0` | Orderly close (`FIN+ACK`, transition through `FIN_WAIT_1`/`LAST_ACK`/`TIME_WAIT`) |
+| `39` | `SOCK_POLL` | `abi_eth_call(39, fd, 0) -> mask` | Bitmask: `bit 0` = readable bytes available, `bit 1` = `ESTABLISHED`, `bit 2` = EOF/closed |

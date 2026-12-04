@@ -111,7 +111,7 @@ class SpiralFS {
     const oldFlags = this.dv.getInt32(entryOff + 0x28, true);
     let dataOff = this.dv.getInt32(entryOff + 0x2C, true);
     let cap = this.dv.getInt32(entryOff + 0x34, true);
-    const needed = Math.max(data.length + 64, minCapacity, 1024);
+    const needed = Math.max(data.length + 1, minCapacity, 512);
     const alignedCap = (needed + 511) & ~511;
 
     if (oldFlags === 0 || data.length + 1 > cap) {

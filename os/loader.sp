@@ -1,3 +1,4 @@
+int g_desk_mod_base; int g_desk_mod_fn; int g_desk_shm;
 const VM_HEAP_BASE    = 0x370000;
 const HEAP_BLK_MAGIC  = 0x48454150; // "HEAP"
 const ABI_TABLE_ADDR  = 0x04DD80;
@@ -276,6 +277,8 @@ if (app_id == APP_BUILD)     return "/apps/build.spir";
 if (app_id == APP_ZORK)      return "/apps/zork.spir";
 if (app_id == APP_TRACKER)   return "/apps/tracker.spir";
 if (app_id == APP_SCUMM) { if (fs_find("/apps/scumm.spir") >= 0) return "/apps/scumm.spir"; return "/shelf/scumm.spi"; }
+if (app_id == APP_GAMES) return "/apps/games.spir";
+if (app_id == APP_NETCFG) return "/apps/netcfg.spir";
 return 0;
 }
 int app_attach_to_win(int wid, int app_id, int arg0) {
@@ -416,4 +419,21 @@ w32(ABI_TABLE_ADDR + 86 * 4, fn_addr(tv_copy_sel));
 w32(ABI_TABLE_ADDR + 87 * 4, fn_addr(tv_save_transcript));
 w32(ABI_TABLE_ADDR + 88 * 4, fn_addr(tv_line_count));
 w32(ABI_TABLE_ADDR + 89 * 4, fn_addr(tv_set_sel));
+w32(ABI_TABLE_ADDR + 90 * 4, fn_addr(desk_call));
+w32(ABI_TABLE_ADDR + 91 * 4, fn_addr(audio_vol_op));
+w32(ABI_TABLE_ADDR + 92 * 4, fn_addr(eth_call));
+w32(ABI_TABLE_ADDR + 93 * 4, fn_addr(hda_call));
+w32(ABI_TABLE_ADDR + 94 * 4, fn_addr(win_info_abi));
+w32(ABI_TABLE_ADDR + 95 * 4, fn_addr(open_app_with_arg));
+}
+
+int desk_call(int op, int a, int b) {
+  if (g_desk_mod_fn == 0) return 0;
+  return icall(op, a, b, g_desk_mod_fn);
+}
+void desk_init_drv() {
+  g_desk_shm = heap_alloc(512);
+  if (g_desk_shm != 0) hal_memset(g_desk_shm, 0, 512);
+  g_desk_mod_base = app_load_path("/apps/desk.spir", g_desk_shm);
+  if (g_desk_mod_base != 0) g_desk_mod_fn = g_desk_mod_base + r32(g_desk_mod_base + 0x34);
 }

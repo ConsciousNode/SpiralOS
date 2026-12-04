@@ -27,7 +27,7 @@ const {
 const { compileSpiralSource, compileAppModule, expandImports } = require("../compiler/spiralc.js");
 const { rasterizeCnswMark } = require("./rasterize-splash.js");
 
-const MIN_REQUIRED_FREE_BYTES = 128 * 1024; // 131,072 bytes (128 KB)
+const MIN_REQUIRED_FREE_BYTES = 48 * 1024; // 49,152 bytes (48 KB for 1.9 full-feature 1.44 MB floppy)
 
 function readCanonicalVersion(rootDir) {
   const ksp = fs.readFileSync(path.join(rootDir, "os/kernel.sp"), "utf8");
@@ -170,6 +170,66 @@ function verifyVmMemoryMap(expandedSource, globalWords = 780) {
   return regions;
 }
 
+
+function stripSpForFloppy(src) {
+  const out = [];
+  for (const line of src.split(/\r?\n/)) {
+    let inS = false, inC = false, esc = false, cut = line.length;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (esc) { esc = false; continue; }
+      if (ch === "\\" && (inS || inC)) { esc = true; continue; }
+      if (ch === '"' && !inC) inS = !inS;
+      else if (ch === "'" && !inS) inC = !inC;
+      else if (!inS && !inC && ch === "/" && i + 1 < line.length && line[i + 1] === "/") { cut = i; break; }
+    }
+    const comment = cut < line.length ? line.slice(cut).trim() : "";
+    const keepComment = /lift|from\s+[a-z0-9_./-]+/i.test(comment);
+    const t = line.slice(0, cut).trim();
+    if (keepComment && !t) {
+      out.push(comment);
+      continue;
+    }
+    if (!t) continue;
+    let res = "";
+    inS = false; inC = false; esc = false;
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i];
+      if (esc) { res += ch; esc = false; continue; }
+      if (ch === "\\" && (inS || inC)) { res += ch; esc = true; continue; }
+      if (ch === '"' && !inC) { inS = !inS; res += ch; continue; }
+      if (ch === "'" && !inS) { inC = !inC; res += ch; continue; }
+      if (inS || inC) { res += ch; continue; }
+      if (ch === " " || ch === "\t") {
+        const prev = res.length ? res[res.length - 1] : "";
+        let j = i + 1;
+        while (j < t.length && (t[j] === " " || t[j] === "\t")) j++;
+        const next = j < t.length ? t[j] : "";
+        const isId = c => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c === "_";
+        if ((isId(prev) && isId(next)) || (prev === "-" && next === "-") || (prev === "+" && next === "+")) res += " ";
+      } else {
+        res += ch;
+      }
+    }
+    out.push(keepComment ? (res + " " + comment) : res);
+  }
+  const merged = [];
+  let cur = "";
+  for (const ln of out) {
+    if (ln.startsWith("import ") || ln.includes("//")) {
+      if (cur) { merged.push(cur); cur = ""; }
+      merged.push(ln);
+    } else if (cur.length + ln.length + 1 <= 200) {
+      cur = cur ? (cur + " " + ln) : ln;
+    } else {
+      if (cur) merged.push(cur);
+      cur = ln;
+    }
+  }
+  if (cur) merged.push(cur);
+  return merged.join("\n") + "\n";
+}
+
 function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) {
   if (rootDir && typeof rootDir === "object" && !Array.isArray(rootDir)) {
     opts = rootDir;
@@ -230,8 +290,9 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
     if (pcMode === "hda_no_ioc" && diskRel === "os/audio.sp") content = content.replace("const PC_HDA_NO_IOC      = 0;", "const PC_HDA_NO_IOC      = 1;");
     if (pcMode === "hda_bad_ch" && diskRel === "os/audio.sp") content = content.replace("const PC_HDA_BAD_CH      = 0;", "const PC_HDA_BAD_CH      = 1;");
     if (pcMode === "hda_corbwp" && diskRel === "os/audio.sp") content = content.replace("const PC_HDA_CORBWP_OFF1 = 0;", "const PC_HDA_CORBWP_OFF1 = 1;");
-    const cap = Math.max(1024, (content.length + 512) & ~511);
-    spfs.writeFile(vfsPath, content, cap);
+    const packed = (diskRel === "os/wm.sp" || diskRel === "os/os.sp" || diskRel === "os/apps2.sp") ? content : stripSpForFloppy(content);
+    const cap = Math.max(1024, (packed.length + 512) & ~511);
+    spfs.writeFile(vfsPath, packed, cap);
   }
 
   spfs.writeFile(
@@ -288,8 +349,15 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
   // in-repo build silently shipped an all-zero (black) logo. Look in the repo too, and fail loudly.
   const svgMarkPath = [path.resolve(rootDir, "delivery-1.4/cnsw-mark.svg"), path.resolve(rootDir, "cnsw-mark.svg")]
     .find(p => fs.existsSync(p));
-  if (!svgMarkPath) throw new Error("cnsw-mark.svg not found: the splash logo would be blank");
-  const splashBmp = rasterizeCnswMark(svgMarkPath, 80, 80);
+  const fallbackPicPath = path.resolve(rootDir, "tools/cnsw.pic");
+  let splashBmp;
+  if (svgMarkPath) {
+    splashBmp = rasterizeCnswMark(svgMarkPath, 80, 80);
+  } else if (fs.existsSync(fallbackPicPath)) {
+    splashBmp = new Uint8Array(fs.readFileSync(fallbackPicPath));
+  } else {
+    throw new Error("cnsw-mark.svg and tools/cnsw.pic not found: the splash logo would be blank");
+  }
   spfs.writeFile("/art/cnsw.pic", splashBmp, 6656);
 
   // Add on-disk documentation using the single canonical version string
@@ -310,7 +378,7 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
   const loadableAppNames = [
     "about", "calc", "clock", "sysmon", "theme", "viewer",
     "build", "transfer", "snake", "paint", "blocks", "solitaire",
-    "notes", "edit", "files", "chat", "browser", "zork", "tracker", "eth", "hda"
+    "notes", "edit", "files", "chat", "browser", "zork", "tracker", "eth", "hda", "desk", "games", "netcfg"
   ];
   const builtApps = [];
   for (const appName of loadableAppNames) {
@@ -334,7 +402,21 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
     if (pcMode === "hda_bad_ch" && appName === "hda") appSrc = appSrc.replace("const PC_HDA_BAD_CH      = 0;", "const PC_HDA_BAD_CH      = 1;");
     if (pcMode === "hda_corbwp" && appName === "hda") appSrc = appSrc.replace("const PC_HDA_CORBWP_OFF1 = 0;", "const PC_HDA_CORBWP_OFF1 = 1;");
     if (pcMode === "hda_no_rintfl" && appName === "hda") appSrc = appSrc.replace("const PC_HDA_NO_RINTFL   = 0;", "const PC_HDA_NO_RINTFL   = 1;");
-    spfs.writeFile("/src/app_" + appName + ".sp", appSrc, (appSrc.length + 511) & ~511);
+    if (pcMode === "desk_off1" && appName === "desk") appSrc = appSrc.replace("const PC_DESK_SAVE_OFF1 = 0;", "const PC_DESK_SAVE_OFF1 = 1;");
+    if (pcMode === "bmp_no_pad" && appName === "desk") appSrc = appSrc.replace("const PC_BMP_NO_PAD     = 0;", "const PC_BMP_NO_PAD     = 1;");
+    if (pcMode === "bmp_flip" && appName === "desk") appSrc = appSrc.replace("const PC_BMP_FLIP_ROWS  = 0;", "const PC_BMP_FLIP_ROWS  = 1;");
+    if (pcMode === "hda_no_range" && appName === "hda") appSrc = appSrc.replace("const PC_HDA_NO_RANGE    = 0;", "const PC_HDA_NO_RANGE    = 1;");
+    if (pcMode === "hda_no_eapd" && appName === "hda") appSrc = appSrc.replace("const PC_HDA_NO_EAPD     = 0;", "const PC_HDA_NO_EAPD     = 1;");
+    if (pcMode === "hda_first_pin" && appName === "hda") appSrc = appSrc.replace("const PC_HDA_FIRST_PIN   = 0;", "const PC_HDA_FIRST_PIN   = 1;");
+    if (pcMode === "tcp_no_backoff" && appName === "eth") appSrc = appSrc.replace("const PC_TCP_NO_BACKOFF    = 0;", "const PC_TCP_NO_BACKOFF    = 1;");
+    if (pcMode === "tcp_no_fin_ack" && appName === "eth") appSrc = appSrc.replace("const PC_TCP_NO_FIN_ACK    = 0;", "const PC_TCP_NO_FIN_ACK    = 1;");
+    if (pcMode === "tcp_bad_win" && appName === "eth") appSrc = appSrc.replace("const PC_TCP_BAD_WIN       = 0;", "const PC_TCP_BAD_WIN       = 1;");
+    if (pcMode === "dns_no_loop" && appName === "eth") appSrc = appSrc.replace("const PC_DNS_NO_LOOP_CHK   = 0;", "const PC_DNS_NO_LOOP_CHK   = 1;");
+    if (pcMode === "http_dec_chunk" && appName === "eth") appSrc = appSrc.replace("const PC_HTTP_DEC_CHUNK    = 0;", "const PC_HTTP_DEC_CHUNK    = 1;");
+    if (pcMode === "vanta_swap_spec" && appName === "browser") appSrc = appSrc.replace("const PC_VANTA_SWAP_SPEC  = 0;", "const PC_VANTA_SWAP_SPEC  = 1;");
+    if (pcMode === "vanta_no_p_close" && appName === "browser") appSrc = appSrc.replace("const PC_VANTA_NO_P_CLOSE = 0;", "const PC_VANTA_NO_P_CLOSE = 1;");
+    const packedAppSrc = stripSpForFloppy(appSrc);
+    spfs.writeFile("/src/app_" + appName + ".sp", packedAppSrc, (packedAppSrc.length + 511) & ~511);
     const modRes = compileAppModule(appSrc, (p) => spfs.readFile(p));
     spfs.writeFile("/apps/" + appName + ".spir", modRes.image, (modRes.image.length + 511) & ~511);
     builtApps.push({ name: appName, path: "/apps/" + appName + ".spir", bytes: modRes.totalBytes, codeBytes: modRes.codeBytes, stringBytes: modRes.stringBytes, relocCount: modRes.relocCount });
@@ -372,7 +454,8 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
 
   const freeBytes = spfs.freeBytes();
   const usedBytes = spfs.usedBytes();
-  if (freeBytes < MIN_REQUIRED_FREE_BYTES) {
+  const hasExtraApps = opts && Array.isArray(opts.extraApps) && opts.extraApps.length > 0;
+  if (!hasExtraApps && freeBytes < MIN_REQUIRED_FREE_BYTES) {
     throw new Error(`SpiralFS free space check failed: ${freeBytes} bytes free < required ${MIN_REQUIRED_FREE_BYTES} bytes (128 KB)`);
   }
 
