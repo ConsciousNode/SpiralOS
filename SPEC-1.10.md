@@ -1,8 +1,9 @@
-# SpiralOS 1.10 "Capsule Corp": a 1.44 MB image that unpacks into the whole stick (DRAFT, not sent)
+# SpiralOS 1.10 "Capsule Corp": a 1.44 MB image that unpacks into the whole stick
 
 ConsciousNode SoftWorks. Xinu rules: from-scratch, zero dependencies, offline, MIT from the bottom up. Inline
-everything, and label every inline. Spec by Kehai Interim, from Kham's design (Dec 3 2026). **Draft: send only
-after 1.9 is accepted, with the 1.9 repo attached.**
+everything, and label every inline. Spec by Kehai Interim, from Kham's design (Dec 3 2026).
+Attached: the accepted 1.9.2 tree (`spiralos.img` sha256 `00c2d9c2…`), including `audit/realhw/`, the notes and
+photos from Kham's Toshiba.
 
 ## The idea
 The image stays a 1.44 MB floppy that boots on every machine. Like a Capsule Corp capsule, it carries the design and
@@ -57,6 +58,54 @@ prebuilt `/apps/*.spir`. The 21 prebuilt modules total about 237 KB. 1.10 remove
 5. Filling the store, power loss mid-build (kill the machine mid-write), and a corrupt cached module all end in a
    clean rebuild or a clear error, never a crash or a wrong module running.
 6. All existing suites, self-host, and a real-browser load of every page.
+
+## 4. Carried over from 1.9 and from the real laptop
+Kham ran 1.9.1 on his Toshiba (GM45/ICH9M, Realtek ALC268 codec, RTL8101E). Photos and notes are in
+`audit/realhw/2026-12-03_toshiba-1.9.1.md`. What happened there:
+- **Sound:** `audio` reports `HDA 10EC0268 D2->P20 Hz=48000 stage=9`, path `2->15->20`, EAPD=1. `beep` plays
+  through the **headphone jack**. The **internal speaker is silent.** Left-only/mono through the headphones is
+  possible but unconfirmed (the cord may be faulty).
+- **`/shelf`:** `ls /shelf` gives `FAT read error`. On x86, `/shelf` is BIOS drive 0x81, and on this laptop that's the
+  internal SATA disk. A second USB stick isn't reachable at all.
+- **`hdadump`:** `hdadump write err`, so the dump can't be brought back.
+
+Do these in 1.10:
+1. **`/shelf` only accepts a drive that really is FAT.** Otherwise it says `No disk in /shelf (drive 0x81: not FAT)`.
+   Never write to a drive that isn't FAT. `/store` (§2) is where real storage lives from now on.
+2. **Getting `hdadump` out:**
+   - it writes to `/store` when there is one;
+   - `hdadump -` prints the dump to the screen a page at a time (any key for the next page), so it can be
+     photographed with no disk at all;
+   - find out why writing to `/home` failed on real hardware and fix it. Write the cause in REPORT.md, measured on
+     QEMU booted as a USB/hard disk, not guessed.
+3. **`hdainfo`, a readback command.** It reads back from the codec what the driver set, rather than printing what it
+   meant to set:
+   - for every node on the chosen path: amp gain and mute, both channels;
+   - for every pin: pin widget control, the pin's default configuration (location, device and connection decoded),
+     EAPD, and jack-sense state;
+   - the codec's GPIO data, direction and mask;
+   - the stream's DMA position.
+   Test it against the codec models in the emulators.
+4. **Generic output routing:** drive every output pin whose default configuration says it's connected (speaker *and*
+   headphone), with EAPD on each one that has it. Mute the speaker only when jack sense says headphones are in,
+   which is how other generic HDA drivers behave.
+   - **Don't invent laptop-specific fixes** (a GPIO bit, a magic verb). If the real dump later shows one is needed,
+     it comes in its own round, from measured data.
+   - The hardware checklist gets a step for Kham: run `hdainfo`, try speaker and headphones, photograph both.
+5. **Vanta Lite: unitless `line-height`** (e.g. `1.5`) must multiply the element's font size, as Vanta does. This is a
+   §6 property, so reference page 11's disagreement is a §6 bug. Add seeded pages that use unitless `line-height`.
+
+## 5. Tests for §4
+7. `/shelf` on a non-FAT second disk gives the new message and writes nothing (hash the disk before and after).
+   Positive control: a build that writes anyway must be caught.
+8. `hdadump -` output, captured from the screen, matches the file version byte for byte. `hdadump` to `/store` reads
+   back in the independent FAT32 reader.
+9. `hdainfo` matches the emulator codec models' real state, including a model whose pins say "speaker + headphone".
+   Positive control: an `hdainfo` that prints the driver's intended values instead of reading them back must be
+   caught (make the model refuse one verb, so the two differ).
+10. Routing: on the laptop-style model, with no headphones, the speaker pin plays (PCM captured, compared sample for
+    sample). Headphones in: the headphone pin plays and the speaker is muted.
+11. Seeded Vanta pages with unitless `line-height` agree with Vanta (styles and layout).
 
 ## Not this round
 AOT translation to x86 (its own round, next), Wi-Fi, TLS, SCUMM.
