@@ -5,7 +5,15 @@
 
 ---
 
-> **Where SpiralOS is now: 1.9.2 (2026-12-03).** The tree, `spiralos.img` (sha256 `00c2d9c2…`) and every page are 1.9.2, rebuilt here byte for byte from source. 1.6 to 1.9 were built by Gemini Neon and audited by Kehai Interim, with each spec committed before it was sent. Every round's delivery is kept as sent in `audit/neon-*/` or `delivery-*/`, and every audit is in `audit/kehai-*/`.
+> **Where SpiralOS is now: 1.10.1 (2026-12-04).** The tree, `spiralos.img` (sha256 `e83fef7f…`) and every page are 1.10.1, rebuilt here byte for byte from source. 1.6 to 1.10.1 were built by Gemini Neon and audited by Kehai Interim, with each spec committed before it was sent. Every round's delivery is kept as sent in `audit/neon-*/` or `delivery-*/`, and every audit is in `audit/kehai-*/`.
+>
+> **1.10 "Capsule Corp" (2026-12-04, [`SPEC-1.10.md`](SPEC-1.10.md)):** room to grow.
+> - **Build on demand:** six apps ship prebuilt. The other eighteen ship as source and compile the first time you open them, byte-identical to the studio's compiler, cached and rebuilt only when their source or the compiler changes.
+> - **`/store`:** a real FAT32 partition in the spare space of the boot stick. `setupstore` makes it, after proving the disk is the one SpiralOS booted from.
+> - **Boots on real BIOSes in QEMU** as a floppy, an IDE hard disk and a USB stick.
+> - **Accepted at 1.10.1** ([`audit/kehai-1.10.1/AUDIT-1.10.1.md`](audit/kehai-1.10.1/AUDIT-1.10.1.md)). The 1.10 audit found that `setupstore` could format a disk that wasn't the boot device; 1.10.1 fixed it and proves the boot device first. 1.10.1 also added a small read-only web server (`httpd`), `audio selftest`, and every network and browser fix from Kham's Toshiba.
+>
+> **On Kham's Toshiba, Dec 3–4 ([`audit/realhw/`](audit/realhw/)):** SpiralOS went on the internet from real hardware over an Ethernet cable: ping, DNS, then `fetch` with HTTP 200. **The first web page its browser ever loaded was the first website ever, `info.cern.ch`.** It followed links, read live news through FrogFind, browsed textfiles.com, and got its first 403. With 1.10 the internal speaker played for the first time, and the sound switched to headphones when they were plugged in. Then the laptop's sound went noisy, and later silent, across images that had worked before, so the fault is following the laptop's state. 1.10.1's `audio selftest` is the next measurement.
 >
 > **1.9 "Home" (2026-12-03, [`SPEC-1.9.md`](SPEC-1.9.md)):** a desktop to live in, and a first browser.
 > - **A real desktop:** shortcuts you can drag, drop-to-open, a Games folder that scans itself, and BMP wallpapers.
