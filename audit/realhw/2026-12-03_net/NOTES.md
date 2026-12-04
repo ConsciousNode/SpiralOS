@@ -62,8 +62,8 @@ The first website SpiralOS's browser (Vanta Lite, window still titled "SpiralWeb
 hardware was the first website ever. Status line "OK"; heading and "From here you can:" render.
 
 Bugs (Kham's report):
-- After load the page "seems to freeze": won't scroll. Scrolling (wheel, keys, scrollbar) is a §6
-  requirement in SPEC-1.9. Need to narrow down: whole OS vs browser only (pending Kham's checks).
+- Not a freeze: **arrow keys scroll** (Kham, 00:31). Mouse-wheel scrolling (and scrollbar drag,
+  untested) didn't scroll. §6 asks for wheel + keys + scrollbar: wheel is the gap.
 - Can't highlight text: selection was never specified; wishlist, not a defect.
 - Big vertical gaps between heading lines and before "From here you can:" (UA margins at bitmap
   font size?): check against Vanta.
