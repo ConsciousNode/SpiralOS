@@ -68,3 +68,23 @@ Bugs (Kham's report):
 - Big vertical gaps between heading lines and before "From here you can:" (UA margins at bitmap
   font size?): check against Vanta.
 - Window title "SpiralWeb" though the engine is Vanta Lite.
+
+## 2026-12-04 00:35 — links followed, FrogFind, three rendering bugs (13–15)
+Works:
+- First link followed on the real web: info.cern.ch → /hypertext/WWW/TheProject.html ("World Wide
+  Web"). Links render in link colour; forward/back buttons active. (13)
+- http://frogfind.com/news loads a live news page (FrogFind proxies https sites as plain HTML).
+  Status line "Max size": the page passed the browser's size limit, and it showed what it could and
+  said why, as §6 asks. Not a hang. (14)
+
+Bugs for 1.10:
+1. **Inline links break the line.** "The WorldWideWeb (W3) is a wide-area <a>hypermedia</a>
+   information retrieval initiative…" renders as separate lines before/after the link: inline `<a>`
+   laid out like a block, or line boxes reset at each inline element. (13)
+2. **Scrolled content paints over the toolbar.** Scrolling down, the first line of the page is
+   drawn across the back/forward/reload buttons and the address bar: content not clipped to the
+   page viewport. (15)
+3. **Missing apostrophe:** "the party s majority": probably U+2019 (’) in UTF-8, or `&rsquo;`,
+   which the bitmap font/entity subset can't show. Map common typographic punctuation to ASCII. (14)
+4. "Max size" limit is small for real pages (FrogFind news hits it): document the number and
+   consider raising it now there's /store.
