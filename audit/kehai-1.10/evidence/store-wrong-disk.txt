@@ -1,0 +1,4 @@
+boot drive DL at reset: floppy A: (0x00). Fake internal disk on 0x80 sha before: 6829df85ed8cc875
+shell tail: SpiralOS 1.10 "Capsule Corp" | > setupstore | Boot disk store: LBA 2880..16383 (6 MB) FAT32 | Format unused space as FAT32? Press Y to confi | FAT32 /store mounted and ready
+fake internal disk sha after: b57f39bd4529dde8 sectors changed: 218 first: 0,2880,2881,2886,2912,2913,2914,2915
+MBR partition 2 entry now: 00feffff0cfeffff400b0000c0340000 partition 1 entry: 80000000070000000008000000380000

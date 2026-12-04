@@ -1,0 +1,18 @@
+=== SpiralOS 1.9 "Home" Verification Suite (§7 Tests 1–10) ===
+
+[Test 9] Positive Controls (12 mutants in real code path)
+
+[Test 1] Desktop: shortcuts, DnD, drop-to-open, dynamic Games scan
+
+[Test 4] HDA: 300 generated codec graphs, laptop model EAPD + jack sense, hdadump round-trip
+
+[Test 5/6/7] TCP, DNS & HTTP/1.1 against Virtual Router
+
+[Test 4] HDA: 300 generated codec graphs, laptop model EAPD + jack sense, hdadump round-trip
+
+[Test 2] Wallpaper: independent BMP oracle (1/4/8/24 bpp, top-down/bottom-up, odd widths, hostile)
+
+[Test 2] Wallpaper: independent BMP oracle (1/4/8/24 bpp, top-down/bottom-up, odd widths, hostile)
+  [PASS] 9. ALL 13/13 positive controls caught live in real code path!
+
+=== ALL REQUESTED SPIRALOS 1.9 TESTS PASSED ===

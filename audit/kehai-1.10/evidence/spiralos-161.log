@@ -1,0 +1,28 @@
+=== SpiralOS 1.6.1 Audit & Real-Hardware Verification Suite (tests/spiralos-161.js) ===
+  [PASS] 1. ACPI S5 Shutdown: RSDP->RSDT->FADT->DSDT(\_S5_) wrote 0x3400 to PM1a(0x0604) & PM1b(0x0608), /home/s5test.txt ("acpi-ok") survived reboot; missing-_S5_ positive control halted cleanly (status=4, 0 reboots)
+node:assert:150
+  throw new AssertionError(obj);
+  ^
+
+AssertionError [ERR_ASSERTION]: Notes must be focused
+
+3 !== 16
+
+    at runSuite (/home/claude/s110/tests/spiralos-161.js:231:12)
+    at Object.<anonymous> (/home/claude/s110/tests/spiralos-161.js:370:1)
+    at Module._compile (node:internal/modules/cjs/loader:1781:14)
+    at Object..js (node:internal/modules/cjs/loader:1913:10)
+    at Module.load (node:internal/modules/cjs/loader:1505:32)
+    at Function._load (node:internal/modules/cjs/loader:1309:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+    at node:internal/main/run_main_module:36:49 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 3,
+  expected: 16,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.23.5

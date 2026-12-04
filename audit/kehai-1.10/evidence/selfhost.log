@@ -1,0 +1,30 @@
+=== SpiralOS Self-Hosting Rebuild Suite (tests/selfhost.js) ===
+  Pristine SPIR Bytecode SHA-256 : df01d16929eea6ae8d8e7247af72a28a...
+  Pristine 1.44MB Image SHA-256  : eda6d27c94009a8a0a286f7abe49c178...
+  [PASS] Part A: Unmodified self-hosting rebuild is a bit-for-bit fixed point (df01d16929eea6ae8d8e7247...)
+node:assert:150
+  throw new AssertionError(obj);
+  ^
+
+AssertionError [ERR_ASSERTION]: SpiralEdit (APP_EDIT=2) should be focused
+
+3 !== 2
+
+    at runSelfHostSuite (/home/claude/s110/tests/selfhost.js:143:12)
+    at Object.<anonymous> (/home/claude/s110/tests/selfhost.js:272:3)
+    at Module._compile (node:internal/modules/cjs/loader:1781:14)
+    at Object..js (node:internal/modules/cjs/loader:1913:10)
+    at Module.load (node:internal/modules/cjs/loader:1505:32)
+    at Function._load (node:internal/modules/cjs/loader:1309:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+    at node:internal/main/run_main_module:36:49 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 3,
+  expected: 2,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.23.5

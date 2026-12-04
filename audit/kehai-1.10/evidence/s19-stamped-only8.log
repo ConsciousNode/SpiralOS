@@ -1,0 +1,25 @@
+=== SpiralOS 1.9 "Home" Verification Suite (§7 Tests 1–10) ===
+
+[Test 8] Vanta Lite IN-GUEST vs Headless Vanta (all 23 §6 properties, Vanta-driven layout ref, 2 new controls)
+    [In-Guest Vanta Lite] Total (150 pages): DOM=149/150, Styles=143/150, Layout=148/150
+    [In-Guest Vanta Lite] Seeded §6 (135 pages): DOM=135/135, Styles=135/135, Layout=135/135
+    [DOM diffs (1)]: [
+  'Page 15: The Bootstrap — Vanta renders its own UI: guest=<html><head></head><body><div><div>#text(Vanta — Browser Engine Demo)< vs vanta=<html><head></head><body><div><div>#text(Vanta — Browser Engine Demo)<'
+]
+    [Style diffs (7)]: [
+  'Page 4: Flexbox row, justify-content: space-between: <div> background-color g=-1 v=15658734',
+  'Page 5: Flexbox column, align-items: center: <div> background-color g=-1 v=15658734',
+  'Page 6: Absolute positioning: <div> background-color g=-1 v=15658734',
+  'Page 8: CSS custom properties with cascade override: <h1> color g=0 v=15287648',
+  'Page 9: :nth-child(2n+1) selector: <li> background-color g=-1 v=14540253',
+  'Page 10: Overflow hidden clipping: <div> background-color g=-1 v=15658734',
+  'Page 15: The Bootstrap — Vanta renders its own UI: elem count guest=30 vs vanta=34'
+]
+    [Layout diffs (2)]: [
+  'Page 8: CSS custom properties with cascade override: boxes g=6/h=24 vs ref=6/h=100',
+  'Page 15: The Bootstrap — Vanta renders its own UI: DOM mismatch or no body'
+]
+    [Positive Controls] vanta_shorthand_first caught (sty=2/10, lay=2/10) | vanta_ua_drop caught (sty=0/10, lay=3/10)
+  [PASS] 8. In-guest Vanta Lite verified: 149/150 DOM, 143/150 styles (all 23 §6 props), 148/150 Vanta-driven layout; 2000/2000 random + 200/200 deep + 2/2 new controls OK
+
+=== ALL REQUESTED SPIRALOS 1.9 TESTS PASSED ===

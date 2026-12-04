@@ -1,0 +1,18 @@
+# Note: the "only=8/only=9 EXIT 1 0s" and first "selfhost audit-wait EXIT 1" lines are aborted early runs (audit script not yet written / Hummingbird wait not yet added). Final results are the later lines.
+spiralos-110 EXIT 0 81s
+boot EXIT 0 10s
+apps EXIT 0 9s
+qemu EXIT 0 93s
+selfhost EXIT 1 12s
+spiralos-19 EXIT 1 388s
+spiralos-161 EXIT 1 63s
+spiralos-18 EXIT 1 195s
+s19 stamped only=5 EXIT 1 0s
+s19 stamped only=8 EXIT 1 0s
+s19 stamped only=9 EXIT 1 0s
+s19 stamped only=5 EXIT 0 278s
+s19 stamped only=8 EXIT 1 2s
+s19 stamped only=9 EXIT 0 221s
+selfhost audit-wait EXIT 1 144s
+selfhost audit-wait2 EXIT 0 1014s
+s19 stamped only=8 EXIT 0 21s

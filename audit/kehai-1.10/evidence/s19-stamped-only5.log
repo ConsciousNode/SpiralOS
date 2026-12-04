@@ -1,0 +1,6 @@
+=== SpiralOS 1.9 "Home" Verification Suite (§7 Tests 1–10) ===
+
+[Test 5/6/7] TCP, DNS & HTTP/1.1 against Virtual Router
+  [PASS] 5/6/7. DNS (A/CNAME/loop/NXDOMAIN/SERVFAIL/trunc/ptrloop/TTL-refetch), HTTP (CL/chunked-hex/301-308/loop/404/500/https), TCP (1 MiB each-way SHA-256=75cffdae08a42760...+impaired+1000 hostile+RST+vanish+RTO backoff 30->60 ticks)
+
+=== ALL REQUESTED SPIRALOS 1.9 TESTS PASSED ===

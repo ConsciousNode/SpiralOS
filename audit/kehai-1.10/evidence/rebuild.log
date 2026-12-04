@@ -1,0 +1,40 @@
+=== SpiralOS 1.10 "Capsule Corp" Unified Build Complete ===
+  Output Image      : /home/claude/s110rb/spiralos.img (1474560 bytes / 1.44 MB)
+  x86 Native Core   : 16274 bytes
+  TC-32 Native Core : 6800 bytes (1700 words)
+  Triton T3 Core    : 23288 bytes (11636 trytes)
+  SPIR Core Image   : 129148 / 131072 bytes used, 1924 bytes free (122860 code + 7008 str, 358 funcs, 738 globals)
+  Loadable Apps     : 6 SAPP v2 modules (sysmon=4900B, build=13456B, files=13708B, eth=42952B, hda=26352B, desk=26544B)
+  SpiralFS Volume   : 65 files mounted in Sectors 320..1919 (1248 KB usable, 1008640 B used, 269312 B / 263.0 KB free)
+  Memory-Map Check  : PASS (74 total regions, 31 relocated buffers verified pairwise disjoint, 0 overlaps)
+    [OK] CC_IDENT_BUF     : 0x021000..0x0210FF (   256 B, was 0x060000) — 256 B compiler ident scratch
+    [OK] CC_STR_BUF       : 0x021100..0x0213FF (   768 B, was 0x060100) — 768 B compiler string scratch
+    [OK] CC_LOC_TAB       : 0x021400..0x0223FF (  4096 B, was 0x072000) — 128 * 32B local symbol table
+    [OK] CC_BREAK_TAB     : 0x022400..0x0233FF (  4096 B, was 0x080000) — 512 * 8B break patch table
+    [OK] CC_CONT_TAB      : 0x023400..0x0243FF (  4096 B, was 0x081000) — 512 * 8B continue patch table
+    [OK] CC_CONST_HEAD    : 0x024400..0x0247FF (  1024 B, was 0x07A000) — 256 * 4B const hash buckets
+    [OK] CC_GLOB_HEAD     : 0x024800..0x024BFF (  1024 B, was 0x07A400) — 256 * 4B global hash buckets
+    [OK] CC_FUNC_HEAD     : 0x024C00..0x024FFF (  1024 B, was 0x07A800) — 256 * 4B func hash buckets
+    [OK] CC_POOL_HEAD     : 0x025000..0x0253FF (  1024 B, was 0x07AC00) — 256 * 4B string pool buckets
+    [OK] ASM_LBL_TAB      : 0x025400..0x0277FF (  9216 B, was 0x082000) — 256 * 36B assembler labels
+    [OK] ASM_FIX_TAB      : 0x027800..0x02D7FF ( 24576 B, was 0x085000) — 512 * 48B assembler fixups
+    [OK] ASM_TOK_BUF      : 0x02D800..0x02D8FF (   256 B, was 0x08E000) — 256 B assembler token scratch
+    [OK] NOTES_UNDO_BUF   : 0x02D900..0x02E8FF (  4096 B, was 0x1CF200) — 4 KB Notes undo buffer
+    [OK] EDIT_UNDO_BUF    : 0x02E900..0x02F8FF (  4096 B, was 0x1D0200) — 4 KB SpiralEdit undo buffer
+    [OK] NOTES_CLIP_BUF   : 0x030000..0x035FFF ( 24576 B, was 0x1C9000) — 24 KB shared OS clipboard
+    [OK] NOTES_FIND_BUF   : 0x036000..0x03603F (    64 B, was 0x1CF000) — 64 B Notes find query
+    [OK] NOTES_PATH_BUF   : 0x036040..0x03607F (    64 B, was 0x1CF040) — 64 B Notes current file path
+    [OK] DLG_FOLDER_BUF   : 0x036080..0x03609F (    32 B, was 0x1CF080) — 32 B dialog folder path
+    [OK] DLG_NAME_BUF     : 0x0360A0..0x0360DF (    64 B, was 0x1CF0A0) — 64 B dialog filename field
+    [OK] DLG_FULL_BUF     : 0x0360E0..0x03611F (    64 B, was 0x1CF0E0) — 64 B dialog full path
+    [OK] FM_INPUT_BUF     : 0x036120..0x03615F (    64 B, was 0x1CF120) — 64 B Files modal input
+    [OK] SHELL_CWD_BUF    : 0x036160..0x03619F (    64 B, was 0x1CF160) — 64 B Shell CWD path
+    [OK] SOL_PILES_BUF    : 0x038000..0x0383FF (  1024 B, was 0x1D8000) — 1,024 B Solitaire piles
+    [OK] SOL_LEN_BUF      : 0x038400..0x03843F (    64 B, was 0x1D8400) — 64 B Solitaire pile lengths
+    [OK] SOL_UP_BUF       : 0x038440..0x03847F (    64 B, was 0x1D8440) — 64 B Solitaire face-up idx
+    [OK] SOL_TT_BUF       : 0x039000..0x039FFF (  4096 B, was 0x1D9000) — 4 KB Solitaire solver TT
+    [OK] ASM_WORK_BUF     : 0x040000..0x043FFF ( 16384 B, was 0x0A0000) — 16 KB assembler output buf
+    [OK] SRRP_SCRATCH_BUF : 0x044000..0x044FFF (  4096 B, was 0x1C0000) — 4 KB SRRP & sh_buf scratch
+    [OK] SHELL_CMD_RING   : 0x046000..0x046BFF (  3072 B, was 0x1D1200) — 32 * 96B Shell history ring
+    [OK] CC_FUNC_TAB      : 0x068000..0x06DFFF ( 24576 B, was 0x06C000) — 24 KB SpiralC func table
+    [OK] CC_FIXUP_TAB     : 0x06E000..0x073FFF ( 24576 B, was 0x074000) — 24 KB SpiralC fixup table
