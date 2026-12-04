@@ -56,3 +56,16 @@ PIN 24 CTL=21 EAPD=0 JS=0 DEF=02A11830 DEV=10  (jack, front, Mic In, pink)
 - Kham (04:29): "no noise" on the last two boots means **silent** on both outputs, not a clean tone.
 - Kham had already sent the 1.10.1 message to Neon before the sound findings were added, so they go as
   `ROUND-1.10.1-ADDENDUM.md`.
+
+## Browser, more sites (04:54) (03–06)
+- `http://www.textfiles.com/`: **loads** (the mirror list renders as links).
+- `http://68k.news`: **403 Forbidden** from the server. The page rendered fine; the server refused us. Likely
+  cause (unverified): no `User-Agent` header, which many sites refuse. Check what SpiralOS sends.
+- `http://neverssl.com`: **"HTTP err"**, status "Err". Not specific enough to diagnose. The browser should say which
+  step failed (DNS / connect / status line / headers / chunked / size) and what status code came back.
+- `http://frogfind.com` (root): shows "Please wait while your request is being…" inside a large bordered box. The
+  root page likely depends on a form or script SpiralOS doesn't support (forms and JS are out of scope since 1.9).
+  `frogfind.com/news` worked yesterday. Workaround: put the search in the URL (`http://frogfind.com/?q=...`).
+
+Queue for 1.10.2 (1.10.1 already sent): send a `User-Agent`; plain-words error detail in the browser and
+`fetch -v` (status line + headers); then basic GET forms (FrogFind's search box is the obvious first one).

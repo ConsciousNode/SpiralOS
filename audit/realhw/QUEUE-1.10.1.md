@@ -40,3 +40,11 @@ These go into the 1.10.1 message after 1.10 is delivered and audited. Nothing he
 11. **`ping <hostname>`** gives "NO REPLY", while `nslookup` resolves the same name. Ping should resolve names,
     and `ping http://…` should give a usage error.
 12. `ping` shows `ms=0` on the LAN: the timer is coarser than the round trip. Show `<1` or finer.
+
+## Added after 1.10.1 was sent (for 1.10.2), from Toshiba 1.10, Dec 4 04:54
+13. **Send a `User-Agent` header** (e.g. `SpiralOS/1.10 VantaLite`). `68k.news` answers 403 Forbidden; a missing UA is
+    the likely cause (unverified).
+14. **Say what failed.** `neverssl.com` gives only "HTTP err". Name the step (DNS, connect, status line, headers,
+    chunked, size limit) and the status code. Add `fetch -v` to print the status line and response headers.
+15. **GET forms** (`<form method=get>`, text inputs, submit). FrogFind's search box is the first target. Until then,
+    `http://frogfind.com/?q=words` works by hand.
