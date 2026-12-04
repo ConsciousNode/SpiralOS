@@ -1,0 +1,22 @@
+=== SpiralOS 1.8 "Full Send" Verification Suite (§1–§5) ===
+  [PASS] 1. Text View (§6.1): 1,000-line scrollback (L51..L1050) on TabComp & Hummingbird, copy/paste round-trip, Zork Stream 2 byte-for-byte vs oracle on TabComp, Hummingbird & Triton verified
+SpiralOS 1.8 Suite FAILED: AssertionError [ERR_ASSERTION]: Triton guest->host clipboard mismatch: ''
+
+'' !== 'CLIP_TR_18'
+
+    at main (/home/claude/s1101/tests/spiralos-18.js:427:12)
+    at Object.<anonymous> (/home/claude/s1101/tests/spiralos-18.js:1257:1)
+    at Module._compile (node:internal/modules/cjs/loader:1781:14)
+    at Object..js (node:internal/modules/cjs/loader:1913:10)
+    at Module.load (node:internal/modules/cjs/loader:1505:32)
+    at Function._load (node:internal/modules/cjs/loader:1309:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+    at node:internal/main/run_main_module:36:49 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: '',
+  expected: 'CLIP_TR_18',
+  operator: 'strictEqual',
+  diff: 'simple'
+}

@@ -1,0 +1,18 @@
+=== SpiralOS 1.10 'Capsule Corp' Verification Suite (tests/spiralos-110.js) ===
+  [PASS] Test 1: 1,474,560 B image, MBR P1 active (LBA 0..2879), booted TabComp + Hummingbird + TritonJS (trSteps=0)
+  [PASS] Test 2: Build-on-demand byte-identical to spiralc.js, cache hit verified, cache_no_cc_hash PC caught (calc: 1st=244ms, 2nd=96ms (6740B, exact); notes: 1st=338ms, 2nd=78ms (11320B, exact))
+  [PASS] Test 3: 1-byte source edit in /src/app_calc.sp rebuilt calc only (theme untouched)
+  [PASS] Test 4: setupstore confirmation, MBR P2 + FAT32 verified by independent oracle, bidirectional R/W exact, outside bytes SHA-256 unchanged, store_past_end PC verified
+  [PASS] Test 5: Corrupt cached module & truncated mid-build file both detected and rebuilt cleanly
+  [PASS] Test 7: Non-FAT /shelf rejected with 'No disk in /shelf (drive 0x81: not FAT)' & 0 bytes written (SHA-256 identical)
+FAIL: Error: Not a valid FAT32 BPB (rootEntCnt/fatSz16/fatSz32 mismatch)
+    at new FAT32Volume (/home/claude/s1101/tests/fat32-mbr-oracle.js:54:13)
+    at runSuite (/home/claude/s1101/tests/spiralos-110.js:451:17)
+    at Object.<anonymous> (/home/claude/s1101/tests/spiralos-110.js:580:1)
+    at Module._compile (node:internal/modules/cjs/loader:1781:14)
+    at Object..js (node:internal/modules/cjs/loader:1913:10)
+    at Module.load (node:internal/modules/cjs/loader:1505:32)
+    at Function._load (node:internal/modules/cjs/loader:1309:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+    at node:internal/main/run_main_module:36:49

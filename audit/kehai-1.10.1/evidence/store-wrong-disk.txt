@@ -1,0 +1,4 @@
+boot drive DL at reset: floppy A: (0x00). Fake internal disk on 0x80 sha before: 6829df85ed8cc875
+shell tail: SpiralOS 1.10 "Capsule Corp" | > setupstore | No /store: floppy boot | > y | Unknown cmd (type 'help')
+fake internal disk sha after: 6829df85ed8cc875 sectors changed: 0 first: 
+MBR partition 2 entry now: 00000000000000000000000000000000 partition 1 entry: 80000000070000000008000000380000
