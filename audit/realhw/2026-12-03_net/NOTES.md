@@ -56,3 +56,15 @@ Queued:
   SpiralOS says so honestly instead of failing silently.
 
 Ladder complete: link → ARP → ICMP (LAN) → ICMP (internet) → DNS/UDP → TCP/HTTP.
+
+## 2026-12-04 00:29 — first web page rendered: http://info.cern.ch (12)
+The first website SpiralOS's browser (Vanta Lite, window still titled "SpiralWeb") loaded on real
+hardware was the first website ever. Status line "OK"; heading and "From here you can:" render.
+
+Bugs (Kham's report):
+- After load the page "seems to freeze": won't scroll. Scrolling (wheel, keys, scrollbar) is a §6
+  requirement in SPEC-1.9. Need to narrow down: whole OS vs browser only (pending Kham's checks).
+- Can't highlight text: selection was never specified; wishlist, not a defect.
+- Big vertical gaps between heading lines and before "From here you can:" (UA margins at bitmap
+  font size?): check against Vanta.
+- Window title "SpiralWeb" though the engine is Vanta Lite.
