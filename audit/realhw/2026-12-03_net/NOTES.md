@@ -15,3 +15,23 @@ untested: the DHCP requests may have gone out and simply had nothing to answer t
 
 Next: turn sharing on in the **Wi-Fi** adapter's Sharing tab with Home networking = Ethernet, then reboot
 SpiralOS (or retry DHCP) and rerun the ladder.
+
+## 2026-12-04 00:16 — first real-hardware TX confirmed (SpiralOS 1.9, Toshiba RTL8101E)
+
+Setup: ICS did not assign an address, so static on both ends. Potato Ethernet
+`New-NetIPAddress 192.168.137.1/24`. Toshiba Network app Static: IP 192.168.137.2,
+GW 192.168.137.1, DNS 192.168.137.1.
+
+- First attempt had operator typos (IP 192.168.77.2, mask typed in GW box):
+  "Gateway did not answer ARP", state 4; ping → ARP timeout. Correct behaviour. (06, 07)
+- After fixing: `ping 192.168.137.1` → reply seq=1..3 ms=0. **ARP and ICMP round trip
+  work on real hardware: TX + RX both proven.** (08)
+- `ping 1.1.1.1` → plain `timeout` (ARP for gateway OK). The potato isn't routing/NAT-ing
+  yet (ICS not actually active on Ethernet). Not a SpiralOS finding. (09)
+
+Queued for audit (not blocking):
+- Top bar still reads "no net" while pings succeed: status indicator doesn't track
+  static config / link state.
+- Network app labels the NIC "RTL8101E"; `ifconfig` labels it "RTL8169" (same family/driver).
+- Network app has no netmask field (assumes /24); the GW box invites typing the mask.
+- `ms=0` on LAN: timer resolution coarser than ~1 ms round trip; fine, but consider µs or "<1".
