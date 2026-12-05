@@ -78,3 +78,15 @@ Added 2026-12-05 by Kham. Probably best as their own rounds, in this order: TLS,
   Tests: a conformance corpus per feature, compared against a reference engine on the host.
 - Budget: say up front if any of this can't fit the module or memory limits, and leave it failing rather than
   trimming checks to fit.
+
+## 7. North star: the studio's own web, in the studio's own OS
+Added 2026-12-05 by Kham: one day the browser renders the studio website and the whole catalogue.
+This is a goal to measure against, not a spec. Suggested ladder, each rung a real test corpus (saved copies of the
+actual pages, hashed):
+1. **The website:** consciousnode.github.io, the Neocities site, Kehai's Studio index, the org README pages.
+   Mostly HTML and CSS; needs §6 TLS and layout. Score: pages that render, compared with Vanta.
+2. **Text and form apps from the catalogue:** pages that are DOM, forms and plain script. Needs the §6 JS subset.
+3. **Canvas apps:** Canvas 2D, typed arrays, `requestAnimationFrame`, timers. Most of Kehai's Studio lives here.
+4. **Sound apps:** Web Audio (the music family). Needs the HDA driver behind it.
+5. **The heavy end:** WebGL/Three.js, WASM, workers. Stated as out of reach until it isn't.
+Each round reports how many pages on each rung work, from a script, never typed by hand.
