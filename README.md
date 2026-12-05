@@ -1,11 +1,19 @@
-# SpiralOS 1.9 — One OS Image for Three Completely Different Machines (and a Real Laptop)
+# SpiralOS 1.10 — One OS Image for Three Completely Different Machines (and a Real Laptop on the Real Internet)
 
 **Studio:** ConsciousNode SoftWorks · **Licence:** MIT  
 **Rules:** Xinu-style from-scratch architecture. Zero external dependencies, fully offline, no external assets, fonts, CDNs, or network calls.
 
 ---
 
-> **Where SpiralOS is now: 1.9.2 (2026-12-03).** The tree, `spiralos.img` (sha256 `00c2d9c2…`) and every page are 1.9.2, rebuilt here byte for byte from source. 1.6 to 1.9 were built by Gemini Neon and audited by Kehai Interim, with each spec committed before it was sent. Every round's delivery is kept as sent in `audit/neon-*/` or `delivery-*/`, and every audit is in `audit/kehai-*/`.
+> **Where SpiralOS is now: 1.10.2 (2026-12-04).** The tree, `spiralos.img` (sha256 `6d85ecd8…`) and every page are 1.10.2, rebuilt here byte for byte from source. 1.6 to 1.10.2 were built by Gemini Neon and audited by Kehai Interim, with each spec committed before it was sent. Every round's delivery is kept as sent in `audit/neon-*/` or `delivery-*/`, and every audit is in `audit/kehai-*/`.
+>
+> **1.10 "Capsule Corp" (2026-12-04, [`SPEC-1.10.md`](SPEC-1.10.md)):** room to grow.
+> - **Build on demand:** six apps ship prebuilt. The other eighteen ship as source and compile the first time you open them, byte-identical to the studio's compiler, cached and rebuilt only when their source or the compiler changes.
+> - **`/store`:** a real FAT32 partition in the spare space of the boot stick. `setupstore` makes it, after proving the disk is the one SpiralOS booted from.
+> - **Boots on real BIOSes in QEMU** as a floppy, an IDE hard disk and a USB stick.
+> - **Accepted at 1.10.1** ([`audit/kehai-1.10.1/AUDIT-1.10.1.md`](audit/kehai-1.10.1/AUDIT-1.10.1.md)). The 1.10 audit found that `setupstore` could format a disk that wasn't the boot device; 1.10.1 fixed it and proves the boot device first. 1.10.1 also added a small read-only web server (`httpd`), `audio selftest`, and every network and browser fix from Kham's Toshiba. 1.10.2 brought a layout reference built on Ed's real Vanta (with which inline links now flow properly), Edit and Notes prebuilt, GET forms (FrogFind's search box works), a User-Agent, and `fetch -v`.
+>
+> **On Kham's Toshiba, Dec 3–4 ([`audit/realhw/`](audit/realhw/)):** SpiralOS went on the internet from real hardware over an Ethernet cable: ping, DNS, then `fetch` with HTTP 200. **The first web page its browser ever loaded was the first website ever, `info.cern.ch`.** It followed links, read live news through FrogFind, browsed textfiles.com, and got its first 403. With 1.10 the internal speaker played for the first time, and the sound switched to headphones when they were plugged in. Then the laptop's sound went noisy, and later silent, across images that had worked before, so the fault is following the laptop's state. 1.10.1's `audio selftest` is the next measurement.
 >
 > **1.9 "Home" (2026-12-03, [`SPEC-1.9.md`](SPEC-1.9.md)):** a desktop to live in, and a first browser.
 > - **A real desktop:** shortcuts you can drag, drop-to-open, a Games folder that scans itself, and BMP wallpapers.
@@ -67,9 +75,9 @@ The lineage is direct. The studio built **Hummingbird** so KolibriOS could run i
 | `index.html` | **Spiral Build Station** — Single-file IDE, compiler, dual live emulators (TabComp + Hummingbird connected via StudioNet), one-click 1.44 MB floppy `.img` & TabComp cartridge `.html` exporter, and automated §3 self-hosting demo. Its labels still say 1.4; `node tools/build.js` is the reference build | `1,034,146 B` |
 | `tabcomp.html` | Patched single-file **TabComp 1.3** adding `StudioNetNIC` (`0x0FFD40`), mouse MMIO (`0x0FFD08`), and SpiralOS disk boot hooks (`19/19` self-tests passing) | `1,459,038 B` |
 | `hummingbird.html` | Patched single-file **Hummingbird 1.1** adding `StudioNetNIC` (`0x02A0..0x02AF`, `IRQ 10`) and SpiralOS boot milestone tracking. Upstream [Hummingbird](https://github.com/ConsciousNode/Hummingbird) 1.3 now carries the StudioNet card too, but `tests/boot.js` needs this copy's milestone tracking | `527,730 B` |
-| `spiralos.img` | Unified **1.44 MB Bootable SpiralOS Floppy / Disk Image** (`2,880` sectors × `512 B`) that boots unchanged on TabComp, Hummingbird / real x86, and Triton (1.8.4; sha256 `a840c28e…`) | `1,474,560 B` |
+| `spiralos.img` | Unified **1.44 MB Bootable SpiralOS Floppy / Disk Image** (`2,880` sectors × `512 B`) that boots unchanged on TabComp, Hummingbird / real x86, and Triton (1.10.2; sha256 `6d85ecd8…`). Partition 1 of a classic MBR covers the image, so it boots as a floppy, a hard disk or a USB stick, and `setupstore` can add a FAT32 `/store` in the stick's spare space | `1,474,560 B` |
 | `triton/spiralos-triton.html` | **SpiralOS on Triton 3.1**: the balanced-ternary machine page. It embeds the 1.4 image (the page was frozen for 1.5) and has Import/Export buttons for `spiralos.img` | `1,033,664 B` |
-| `triton/spiralos-1.4.img` | Despite its name, a byte-identical copy of the current root `spiralos.img` (1.8.4): `tools/build.js` writes both | `1,474,560 B` |
+| `triton/spiralos-1.4.img` | Despite its name, a byte-identical copy of the current root `spiralos.img` (1.10.2): `tools/build.js` writes both | `1,474,560 B` |
 | `core/core_triton.js` | Native **Triton 3.1 Core** generator (balanced-ternary guest assembly, `core_triton.asm`) | `10,836` trytes (1.5 build) |
 | `core/core_tc32.js` | Native **TabComp TC-32 Core** machine-code generator (`1,601` words) | `6,404 B` (binary) |
 | `core/core_x86.js` | Native **Hummingbird x86 Core** generator (`512 B` 16-bit Real Mode BIOS bootloader + 32-bit Protected Mode kernel & VM interpreter) | `11,582 B` (binary) |
@@ -79,7 +87,7 @@ The lineage is direct. The studio built **Hummingbird** so KolibriOS could run i
 | `os/*.sp`, `os/apps/*.sp` | Complete SpiralOS kernel, SpiralFS driver, StudioNet stack, Theme Engine, Window Manager, Self-Hosting Compiler, and Desktop Applications in Spiral Language (38 files). They compile into one 128 KB `SPIR` image | `495,681 B` |
 | `themes/*.thm` | 4 plain-text editable desktop themes (`spiral.thm`, `amber.thm`, `oberon.thm`, `jade.thm`) | `1,075 B` |
 | `tools/build.js` | Command-line build script producing `spiralos.img` (and its `triton/` copy) from source | `22,478 B` |
-| `tests/*.js` | Headless Node.js verification suites plus the shared `harness.js` | `30 files` |
+| `tests/*.js` | Headless Node.js verification suites plus the shared `harness.js`. Frozen once accepted; each round adds its own (`spiralos-110.js`, `spiralos-1101.js`, `http10-client.js`, `qemu.js`…) | `38 files` |
 | `screenshots/*.png` | Real renderer PNG screenshots captured during headless test runs and audits | `13 PNGs` |
 
 ---
@@ -101,6 +109,17 @@ node tests/net.js          # TabComp <-> Hummingbird StudioNet Chat, SSP File Be
 node tests/determinism.js  # Bit-identical determinism & TabComp 19/19 regression suite
 node tests/spiralos-15.js  # The 1.5 feature suite, with positive controls
 node tests/spiralos-18.js  # The 1.8 suite: text view, PCI, NICs, IPv4, HDA, positive controls
+node tests/spiralos-19.js  # The 1.9 suite: desktop, wallpaper, volume, HDA, DNS/HTTP/TCP, Vanta Lite
+node tests/spiralos-1101.js # The 1.10.1 suite: /store safety, sound tools, SpiralHttpd
+node tests/qemu.js         # Real-BIOS boot in QEMU as floppy, IDE disk and USB stick (needs qemu-system-i386/x86_64)
+```
+
+### On a real laptop (from the shell)
+```
+ifconfig / ping <ip|host> / nslookup <host> / fetch http://...   # networking (static IP via the Network app)
+httpd on /home                                                   # share /home read-only over HTTP (off by default)
+setupstore                                                       # make /store in the boot stick's spare space (asks first)
+hdainfo / audio selftest / hdadump -                             # sound diagnostics, paged on screen
 ```
 
 The full set run in the 1.5 audit (15 suites, logs included) is listed in [`audit/kehai-1.5/AUDIT.md`](audit/kehai-1.5/AUDIT.md).
