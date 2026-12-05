@@ -138,6 +138,14 @@ int b_get_cc_hash() {
 }
 int bod_resolve(int path_str, int out_info) {
   b_ensure_tmp();
+  // Fast path: pristine prebuilt bootstrap modules at clean boot (loader.sp still checks SAPP FNV-1a)
+  if (b_is_boot(path_str) == 1 && r32(0x047D50) == 0 && PC_CACHE_NO_CC_HASH == 0) {
+    int bidx = abi_fs_find(path_str);
+    if (bidx >= 0) {
+      w32(out_info, abi_fs_size(bidx)); w32(out_info + 4, 0);
+      return abi_fs_data(bidx);
+    }
+  }
   int pl = hal_strlen(path_str);
   int sidx = -1; int sh = 0; int ch = 0;
   if (pl > 11 && r8(path_str + pl - 5) == 46) {
@@ -153,8 +161,8 @@ int bod_resolve(int path_str, int out_info) {
     }
   }
 
-  // Tier 1: /store/cache/<name>.spir
-  if (sidx >= 0) {
+  // Tier 1: /store/cache/<name>.spir (only when booted from HDD/USB, never on floppy)
+  if (sidx >= 0 && hal_disk2_info(4) != 0) {
     abi_fat_select_path("/store");
     if (abi_fat_ensure() == 0) {
       int cp = g_tmp + 512;

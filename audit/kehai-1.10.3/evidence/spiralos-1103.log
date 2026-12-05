@@ -1,0 +1,6 @@
+=== SpiralOS 1.10.3 Verification Suite (tests/spiralos-1103.js) ===
+  [PASS] 1. Self-Hosting Core Assembly (TabComp & Hummingbird): x86 (16288 B) & TC-32 (6800 B) 100% byte-identical
+  [PASS] 2. Live Core Edit & Reboot: TC-32="SpiralOS 1.6-X", Hummingbird VM & VGA 0xB8000="SpiralOS 1.8-X"
+  [PASS] 3. Positive Control asm_drift: 1-byte drift between core_x86.js and /src/core_x86.asm caught
+  [PASS] 4. Strict-BIOS Early Boot: SPOS magic @ 27,500,000 steps, first frame @ 67,750,000 steps (202,410 px, < 150M budget)
+=== ALL 4 SPIRALOS 1.10.3 TESTS PASSED ===

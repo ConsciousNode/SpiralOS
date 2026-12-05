@@ -1,0 +1,7 @@
+asm EXIT 1 3s
+strict-bios EXIT 0 22s
+spiralos-1103 EXIT 0 93s
+boot EXIT 0 13s
+apps EXIT 0 11s
+qemu EXIT 0 93s
+selfhost EXIT 0 264s

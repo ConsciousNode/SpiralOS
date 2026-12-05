@@ -1,0 +1,33 @@
+=== SpiralOS 1.1 In-OS Native Assemblers Suite (tests/asm.js) ===
+  JS-Built x86 Core (Sectors 0..31)   : 545f3f40953a9de2016745fc08255935... (16288 B)
+  JS-Built TC-32 Core (Sectors 32..63): 49be74679e0d6fc357b53bbb043808d1... (6800 B)
+  [PASS] 1. In-OS Assemblers on TabComp: x86 Core (8,643 B) and TC-32 Core (4,360 B) are 100% byte-identical to JS-built cores!
+node:assert:150
+  throw new AssertionError(obj);
+  ^
+
+AssertionError [ERR_ASSERTION]: Expected initial boot banner 'SpiralOS 1.2', got 'SpiralOS 1.6'
++ actual - expected
+
++ 'SpiralOS 1.6'
+- 'SpiralOS 1.2'
+              ^
+
+    at runAsmSuite (/home/claude/s1103/tests/asm.js:105:12)
+    at Object.<anonymous> (/home/claude/s1103/tests/asm.js:147:3)
+    at Module._compile (node:internal/modules/cjs/loader:1781:14)
+    at Object..js (node:internal/modules/cjs/loader:1913:10)
+    at Module.load (node:internal/modules/cjs/loader:1505:32)
+    at Function._load (node:internal/modules/cjs/loader:1309:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+    at node:internal/main/run_main_module:36:49 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: 'SpiralOS 1.6',
+  expected: 'SpiralOS 1.2',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.23.5

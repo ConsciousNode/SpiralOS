@@ -10,8 +10,8 @@
 // Both produce binaries 100% byte-identical to the stage-0 JS core builders.
 // ============================================================================
 
-const ASM_LBL_TAB   = 0x025400; // 256 entries * 36B: [name:32][addr:4]
-const ASM_FIX_TAB   = 0x027800; // 512 entries * 48B: [name:32][pos:4][type:4][op:4][rd:4]
+const ASM_LBL_TAB   = 0x0D0000; // 768 entries * 36B: [name:32][addr:4]
+const ASM_FIX_TAB   = 0x0D7000; // 1536 entries * 48B: [name:32][pos:4][type:4][op:4][rd:4]
 const ASM_TOK_BUF   = 0x02D800; // 128B token scratch
 const ASM_WORK_BUF  = 0x040000; // 16 KB output machine code buffer
 
@@ -20,8 +20,10 @@ int g_asm_x86_bytes;
 int g_asm_lbl_cnt;
 int g_asm_fix_cnt;
 int g_asm_out_len;
+int g_asm_ovf;
 
 void asm_add_label(int name_ptr, int addr) {
+  if (g_asm_lbl_cnt >= 768) { g_asm_ovf = 1; return; }
   int e = ASM_LBL_TAB + g_asm_lbl_cnt * 36;
   cc_strcpy(e, name_ptr);
   w32(e + 32, addr);
@@ -40,6 +42,7 @@ int asm_find_label(int name_ptr) {
 }
 
 void asm_add_fixup(int pos, int name_ptr, int ftype, int op, int rd) {
+  if (g_asm_fix_cnt >= 1536) { g_asm_ovf = 1; return; }
   int e = ASM_FIX_TAB + g_asm_fix_cnt * 48;
   cc_strcpy(e, name_ptr);
   w32(e + 32, pos);
@@ -148,9 +151,7 @@ void asm_read_ops(int src, int lp, int line_end) {
 int asm_init_pass1(int path_str) {
   int fidx = fs_find(path_str);
   if (fidx < 0) return -1;
-  g_asm_lbl_cnt = 0;
-  g_asm_fix_cnt = 0;
-  g_asm_out_len = 0;
+  g_asm_lbl_cnt = 0; g_asm_fix_cnt = 0; g_asm_out_len = 0; g_asm_ovf = 0;
   hal_memset(ASM_WORK_BUF, 0, 16384);
   return fidx;
 }
@@ -235,6 +236,7 @@ int asm_assemble_tc32() {
   w32(VMRAM_IMG_BASE + 0x4004, g_asm_out_len);
   hal_memcpy(VMRAM_IMG_BASE + 0x4008, ASM_WORK_BUF, g_asm_out_len);
   hal_disk_sync(32, 32);
+  if (g_asm_ovf != 0) return -1;
   g_asm_tc32_bytes = g_asm_out_len;
   return g_asm_out_len;
 }
@@ -358,6 +360,7 @@ int asm_assemble_x86() {
   hal_memset(VMRAM_IMG_BASE, 0, 16384);
   hal_memcpy(VMRAM_IMG_BASE, ASM_WORK_BUF, g_asm_out_len);
   hal_disk_sync(0, 32);
+  if (g_asm_ovf != 0) return -1;
   g_asm_x86_bytes = g_asm_out_len;
   return g_asm_out_len;
 }

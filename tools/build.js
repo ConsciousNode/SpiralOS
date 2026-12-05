@@ -89,8 +89,8 @@ function verifyVmMemoryMap(expandedSource, globalWords = 780) {
     { name: "CC_GLOB_HEAD",     start: addr("CC_GLOB_HEAD"),     size: 0x000400, relocated: true,  orig: 0x07A400, note: "256 * 4B global hash buckets" },
     { name: "CC_FUNC_HEAD",     start: addr("CC_FUNC_HEAD"),     size: 0x000400, relocated: true,  orig: 0x07A800, note: "256 * 4B func hash buckets" },
     { name: "CC_POOL_HEAD",     start: addr("CC_POOL_HEAD"),     size: 0x000400, relocated: true,  orig: 0x07AC00, note: "256 * 4B string pool buckets" },
-    { name: "ASM_LBL_TAB",      start: addr("ASM_LBL_TAB"),      size: 0x002400, relocated: true,  orig: 0x082000, note: "256 * 36B assembler labels" },
-    { name: "ASM_FIX_TAB",      start: addr("ASM_FIX_TAB"),      size: 0x006000, relocated: true,  orig: 0x085000, note: "512 * 48B assembler fixups" },
+    { name: "ASM_LBL_TAB",      start: addr("ASM_LBL_TAB"),      size: 0x006C00, relocated: true,  orig: 0x082000, note: "768 * 36B assembler labels" },
+    { name: "ASM_FIX_TAB",      start: addr("ASM_FIX_TAB"),      size: 0x012000, relocated: true,  orig: 0x085000, note: "1536 * 48B assembler fixups" },
     { name: "ASM_TOK_BUF",      start: addr("ASM_TOK_BUF"),      size: 0x000100, relocated: true,  orig: 0x08E000, note: "256 B assembler token scratch" },
     { name: "NOTES_UNDO_BUF",   start: addr("NOTES_UNDO_BUF"),   size: 0x001000, relocated: true,  orig: 0x1CF200, note: "4 KB Notes undo buffer" },
     { name: "EDIT_UNDO_BUF",    start: addr("EDIT_UNDO_BUF"),    size: 0x001000, relocated: true,  orig: 0x1D0200, note: "4 KB SpiralEdit undo buffer" },
@@ -241,6 +241,7 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
   // 1. Build all three Native Cores (TC-32, x86, and Triton T3)
   const tc32Core = buildTC32Core();
   const x86Core = buildX86Core("SpiralOS 1.8", { brokenTimeMs: pcMode === "b", brokenShutdownReturn: pcMode === "g", pciBus0Only: pcMode === "pci0", hwIoUnrestricted: pcMode === "hwio_open", hwIoMmioUnrestricted: pcMode === "hwio_mmio_open", pcStoreAny0x80: pcMode === "store_any_0x80" });
+  if (pcMode === "asm_drift") x86Core.bytes[5] ^= 0x01; // PC: 1-byte drift between core_x86.js and /src/core_x86.asm
   const tritonCore = buildTritonCore();
 
   // 2. Populate SpiralFS (768 KB usable volume across Sectors 320..1919, skipping 960..1023)

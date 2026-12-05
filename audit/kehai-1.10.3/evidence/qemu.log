@@ -1,0 +1,10 @@
+==============================================================
+  SpiralOS 1.1 — Test Suite 13: QEMU Real-BIOS Boot Check
+==============================================================
+  [INFO] Found QEMU binary: /usr/bin/qemu-system-i386
+  [INFO] floppy: /usr/bin/qemu-system-i386 -fda "/tmp/spiralos-qemu-floppy.img" -boot a -m 64M -vga std -display none -monitor stdio
+  [PASS] floppy: real-BIOS boot reached the 640x480 desktop (194928 lit pixels).
+  [INFO] ide-hdd: /usr/bin/qemu-system-i386 -drive file="/tmp/spiralos-qemu-ide-hdd.img",format=raw,if=ide,index=0,media=disk -boot c -m 64M -vga std -display none -monitor stdio
+  [PASS] ide-hdd: real-BIOS boot reached the 640x480 desktop (194976 lit pixels).
+  [INFO] usb-stick: /usr/bin/qemu-system-x86_64 -drive file="/tmp/spiralos-qemu-usb-stick.img",format=raw,if=none,id=stick -device qemu-xhci -device usb-storage,drive=stick,bootindex=0 -m 64M -vga std -display none -monitor stdio
+  [PASS] usb-stick: real-BIOS boot reached the 640x480 desktop (194976 lit pixels).
