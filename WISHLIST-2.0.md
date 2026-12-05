@@ -56,3 +56,25 @@ Added 2026-12-05 by Kham, after 1.10.2 browsed the real internet on the Toshiba.
 - Plain HTTP only until a TLS round. On real hardware, test from a plain-HTTP server on the wired link first.
 - Tests: a local server in the router that serves an app source (good, broken and oversized), plus pages that
   exercise each browser comfort; the installer's positive control is a source with a compile error that must be refused.
+
+## 6. HTTPS, real page rendering, and JavaScript
+Added 2026-12-05 by Kham. Probably best as their own rounds, in this order: TLS, then layout, then scripting.
+- **TLS (HTTPS):** TLS 1.2 and 1.3 client. That needs:
+  - the ciphers: ChaCha20-Poly1305 first (fast without AES hardware; the Core 2 has no AES-NI), AES-GCM second;
+  - key exchange: X25519;
+  - certificate checks: RSA and ECDSA (P-256) signatures, the chain up to a bundled root store, hostname and dates
+    (the RTC gives the date);
+  - randomness: no RDRAND on the Core 2, so an entropy pool from timer jitter and interrupt timing, documented
+    honestly.
+  - Tests: published test vectors for every primitive (RFC 8439, RFC 7748, NIST), plus an independent second
+    implementation in `tests/` to compare against. Positive controls that must fail: an expired cert, a wrong
+    hostname, a self-signed cert, a broken chain, a tampered record. A connection that fails verification is refused
+    and says why; there is no silent "accept anyway".
+- **General rendering:** grow the 1.10.2 IFC layout into block and inline layout, the CSS box model, the common
+  selectors and cascade, images (at least GIF/PNG), and tables. The Vanta layout reference stays the oracle, as it
+  was for 1.10.2.
+- **JavaScript:** a small interpreter for a defined subset first (no JIT), with a minimal DOM: enough for forms,
+  menus and simple page scripts. The subset is written down; anything outside it fails visibly, not silently.
+  Tests: a conformance corpus per feature, compared against a reference engine on the host.
+- Budget: say up front if any of this can't fit the module or memory limits, and leave it failing rather than
+  trimming checks to fit.
