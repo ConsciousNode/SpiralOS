@@ -40,3 +40,19 @@ still active in 2026: BatMUD and MUME are even on Steam. To play, SpiralOS only 
 - On real hardware it needs a wired connection until Wi-Fi exists. Test transmit on the Toshiba first.
 - Tests: a local test server (in the router, like 1.9's HTTP) that plays scripted sessions with negotiation and
   colour edge cases, plus an independent telnet/ANSI parser in `tests/` to compare against.
+
+## 5. Installing apps, browser comforts, and a Downloads folder
+Added 2026-12-05 by Kham, after 1.10.2 browsed the real internet on the Toshiba.
+- **Already there:** `fetch [-v] <url> [file]` saves to disk (1.10.2); 18 apps ship as `/src/app_*.sp` and build on
+  first launch, rebuilding when their source changes (1.10); `cc` rebuilds the OS from source.
+- **An installer.** A command (e.g. `install <url>`) that fetches an app's source, compiles it with the in-OS
+  compiler, and registers it so the launcher shows it. The launcher list stays a file, not a hard-coded table.
+  Also: `uninstall`, and a list of what's installed and from where (URL and source hash).
+  Failure must be safe: a source that doesn't compile is refused and nothing in the launcher changes.
+- **A `/downloads` folder.** `fetch` with no file name, and anything saved from the browser, goes there by default.
+- **Browser comforts:** back and forward, mouse-wheel and PgUp/PgDn scrolling, text selection and copy,
+  a visible loading/progress line, bookmarks, history, "save page/link as" into `/downloads`, and clear error pages
+  (403/404/connection refused/DNS failure) instead of a bare "HTTP err".
+- Plain HTTP only until a TLS round. On real hardware, test from a plain-HTTP server on the wired link first.
+- Tests: a local server in the router that serves an app source (good, broken and oversized), plus pages that
+  exercise each browser comfort; the installer's positive control is a source with a compile error that must be refused.
