@@ -422,10 +422,11 @@ function buildSpiralOSImage(rootDir = path.resolve(__dirname, ".."), opts = {}) 
     if (pcMode === "httpd_traversal" && appName === "eth") appSrc = appSrc.replace("const PC_HTTPD_ALLOW_TRAVERSAL = 0;", "const PC_HTTPD_ALLOW_TRAVERSAL = 1;");
     if (pcMode === "store_past_end" && appName === "build") appSrc = appSrc.replace("const PC_STORE_OVERWRITE_END = 0;", "const PC_STORE_OVERWRITE_END = 1;");
     if (pcMode === "cache_no_cc_hash" && appName === "build") appSrc = appSrc.replace("const PC_CACHE_NO_CC_HASH    = 0;", "const PC_CACHE_NO_CC_HASH = 1;");
+    if (pcMode === "ifc_break_inlines" && appName === "browser") appSrc = appSrc.replace("const PC_IFC_BREAK_INLINES = 0;", "const PC_IFC_BREAK_INLINES = 1;");
     const packedAppSrc = stripSpForFloppy(appSrc);
     spfs.writeFile("/src/app_" + appName + ".sp", packedAppSrc, (packedAppSrc.length + 511) & ~511);
     // Capsule Corp (§1): Only the 6 bootstrap modules ship prebuilt; the other 18 ship as source only and build on first launch.
-    const BOOTSTRAP_APPS = new Set(["desk", "files", "build", "sysmon", "hda", "eth"]);
+    const BOOTSTRAP_APPS = new Set(["desk", "files", "build", "sysmon", "hda", "eth", "edit", "notes"]);
     if (BOOTSTRAP_APPS.has(appName)) {
       const fnv1a = (bytes) => {
         let h = 0x811C9DC5 | 0;

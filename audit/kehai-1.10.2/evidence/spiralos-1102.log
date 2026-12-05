@@ -1,0 +1,9 @@
+=== SpiralOS 1.10.2 Verification Suite (tests/spiralos-1102.js) ===
+  [PASS] 1. Vanta Lite IFC Layout Reference (§1): 6/6 pages match real Vanta layoutIFC (line y, x, text); PC ifc_break_inlines caught (6/6 diffs)
+  [PASS] 2. shelf_write_nonfat PC (§2.1): normal build wrote 0 B to non-FAT /shelf; mutant modified disk and was caught
+  [PASS] 3. Build-on-Demand Coverage (§2.2): 16/16 source-only apps (about, calc, clock, theme, viewer, transfer, snake, paint, blocks, solitaire, chat, browser, zork, tracker, games, netcfg) byte-identical to spiralc.js + cache hit verified
+  [PASS] 4. LRU Eviction & Mid-Write Kill (§2.3): LRU evicted cleanly (bootstrap intact); truncated/corrupt /store/cache/calc.spir rejected & rebuilt byte-exact on reboot
+  [PASS] 5. Real TritonJS Boot (§2.4): triton/spiralos-triton.html booted spiralos.img (35500 non-zero px, 254 distinct palette colors)
+  [PASS] 6. HDA under HDD Boot (§2.5): hdadump (735 B), hdainfo + hdainfo_fake PC, audio selftest + hda_bdl_off4k PC, Speaker & HP PCM maxDiff=0
+  [PASS] 7. Real-Hardware Browser & HTTP Fixes (§5): User-Agent verified on wire, fetch -v headers printed, DNS/chunked/403 reported, GET form submitted /search?q=hello+world
+=== ALL 7 SPIRALOS 1.10.2 TESTS PASSED ===

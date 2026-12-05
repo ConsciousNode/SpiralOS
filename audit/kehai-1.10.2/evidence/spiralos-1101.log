@@ -1,0 +1,5 @@
+=== SpiralOS 1.10.1 Verification Suite (tests/spiralos-1101.js) ===
+  [PASS] A. /store & /shelf safety: floppy+NTFS refused (0B changed), store_any_0x80 PC caught, USB+0x81 safe, foreign P2 refused, NTFS+recovery /shelf refused
+  [PASS] B. Tightened HDA checks: hdadump - matches /store/hda.txt (735B), hdainfo exact field-by-field + underruns=0, Speaker & HP PCM sample-exact (maxDiff=0 on 8636 samples)
+  [PASS] C. SpiralHttpd RFC 1945: share-off RST, GET / listing, GET /seeded.txt exact, traversal 403 (/../, %2e%2e, /etc/net.conf) + httpd_traversal PC caught, half-open client non-blocking, ping http:// usage error
+=== ALL SpiralOS 1.10.1 Tests PASSED ===

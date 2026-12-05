@@ -1,0 +1,31 @@
+=== SpiralOS 1.1 In-OS Native Assemblers Suite (tests/asm.js) ===
+  JS-Built x86 Core (Sectors 0..31)   : 7e38927641441c421eb0060d8c3239b5... (16274 B)
+  JS-Built TC-32 Core (Sectors 32..63): 49be74679e0d6fc357b53bbb043808d1... (6800 B)
+node:assert:150
+  throw new AssertionError(obj);
+  ^
+
+AssertionError [ERR_ASSERTION]: TabComp in-OS assembled x86 core must be byte-identical to JS-built x86 core
++ actual - expected
+
++ '3e1e9615ab81b3162e37eecbf24a711787ddacce254efd108a46b4208d8a1d3f'
+- '7e38927641441c421eb0060d8c3239b5b1467a1039d20a2a4548a40a9c08c0b4'
+
+    at runAsmSuite (/home/claude/s110/tests/asm.js:89:12)
+    at Object.<anonymous> (/home/claude/s110/tests/asm.js:147:3)
+    at Module._compile (node:internal/modules/cjs/loader:1781:14)
+    at Object..js (node:internal/modules/cjs/loader:1913:10)
+    at Module.load (node:internal/modules/cjs/loader:1505:32)
+    at Function._load (node:internal/modules/cjs/loader:1309:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+    at node:internal/main/run_main_module:36:49 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: '3e1e9615ab81b3162e37eecbf24a711787ddacce254efd108a46b4208d8a1d3f',
+  expected: '7e38927641441c421eb0060d8c3239b5b1467a1039d20a2a4548a40a9c08c0b4',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Node.js v22.23.5

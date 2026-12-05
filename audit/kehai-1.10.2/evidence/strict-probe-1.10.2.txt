@@ -1,0 +1,8 @@
+steps=75000000 frames=0 magic=53504f53 bpp=24 nonblack=0 halted=false
+steps=150000000 frames=0 magic=53504f53 bpp=24 nonblack=0 halted=false
+steps=225000000 frames=1 magic=53504f53 bpp=24 nonblack=237052 halted=false
+steps=300000000 frames=1 magic=53504f53 bpp=24 nonblack=237052 halted=false
+steps=375000000 frames=1 magic=53504f53 bpp=24 nonblack=237052 halted=false
+steps=450000000 frames=1 magic=53504f53 bpp=24 nonblack=237052 halted=false
+steps=525000000 frames=22 magic=53504f53 bpp=24 nonblack=194928 halted=false
+steps=600000000 frames=57 magic=53504f53 bpp=24 nonblack=194976 halted=false

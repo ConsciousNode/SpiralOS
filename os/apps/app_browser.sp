@@ -17,6 +17,8 @@ const PC_VANTA_SWAP_SPEC  = 0;
 const PC_VANTA_NO_P_CLOSE = 0;
 const PC_VANTA_SHORTHAND_FIRST = 0;
 const PC_VANTA_UA_DROP = 0;
+const PC_IFC_BREAK_INLINES = 0;
+const MAX_INP = 12;
 
 const MAX_PB=131072;
 const MAX_DN=256;
@@ -65,6 +67,7 @@ int g_hover_href;
 int g_css_buf; int g_css_len;
 int g_tmp;
 int g_img_dec; int g_img_src_off;
+int g_inp_buf; int g_inp_ni; int g_inp_cnt; int g_focus_inp;
 
 int vl_lo(int c) { if (c>=65&&c<=90) return c+32; return c; }
 int vl_sp(int c) { return c==32||c==9||c==10||c==13||c==12; }
@@ -224,7 +227,7 @@ int d_ent(int src,int len,int dst) {
 // elements, comments, doctype, <style> rawtext capture.
 // ============================================================================
 void parse_html_doc(int src,int slen) {
-  g_ncnt=0; g_spos=1; g_css_len=0; g_limit_hit=0;
+  g_ncnt=0; g_spos=1; g_css_len=0; g_limit_hit=0; g_inp_cnt=0; g_focus_inp=-1;
   if (slen > MAX_PB) { slen=MAX_PB; g_limit_hit=2; }
   int doc=dom_new(0,0,0,0);
   int html_n = dom_new(1, "html", 4, 1); dom_append(doc, html_n);
@@ -274,7 +277,7 @@ void parse_html_doc(int src,int slen) {
       if (tl==0) { while (p < slen&&r8(src+p)!=62) p=p+1; if (p < slen) p=p+1; continue; }
 
       // Parse attributes
-      int a_id=0; int a_cls=0; int a_sty=0; int a_href=0; int a_src=0; int a_alt=0;
+      int a_id=0; int a_cls=0; int a_sty=0; int a_href=0; int a_src=0; int a_alt=0; int a_flg=0; int a_has_t=0;
       int self_close=0;
       while (p < slen&&r8(src+p)!=62) {
         while (p < slen&&vl_sp(r8(src+p))) p=p+1;
@@ -303,8 +306,17 @@ void parse_html_doc(int src,int slen) {
           else if (vl_eq(an, "class")) a_cls = sp_intern(av, avl);
           else if (vl_eq(an, "style")) a_sty = sp_intern(av, avl);
           else if (vl_eq(an, "href")) a_href = sp_intern(av, avl);
-          else if (vl_eq(an, "src")) a_src = sp_intern(av, avl);
-          else if (vl_eq(an, "alt")) a_alt = sp_intern(av, avl);
+          else if (vl_eq(an, "src") || vl_eq(an, "name")) a_src = sp_intern(av, avl);
+          else if (vl_eq(an, "alt") || vl_eq(an, "value")) a_alt = sp_intern(av, avl);
+          else if (vl_eq(an, "action")) a_href = sp_intern(av, avl);
+          else if (vl_eq(an, "method")) { if (vl_eq_ci(av, "post")) a_flg = 1; }
+          else if (vl_eq(an, "type")) {
+            a_has_t = 1;
+            if (vl_eq_ci(av, "text") || vl_eq_ci(av, "search")) a_flg = 1;
+            else if (vl_eq_ci(av, "submit")) a_flg = 2;
+            else if (vl_eq_ci(av, "hidden")) a_flg = 3;
+            else a_flg = 0;
+          }
         }
       }
       if (p < slen&&r8(src+p)==62) p=p+1;
@@ -356,7 +368,16 @@ void parse_html_doc(int src,int slen) {
       if (en < 0) break;
       int ep=g_nodes+en * N_SZ;
       w32(ep+32,a_id); w32(ep+36,a_cls); w32(ep+40,a_sty);
-      w32(ep+44,a_href); w32(ep+48,a_src); w32(ep+52,a_alt);
+      if (vl_eq(tbuf, "input") && a_has_t == 0) a_flg = 1;
+      if (vl_eq(tbuf, "button") && a_has_t == 0) a_flg = 2;
+      w32(ep+44,a_href); w32(ep+48,a_src); w32(ep+52,a_alt); w32(ep+60,a_flg);
+      if (vl_eq(tbuf, "input") && a_flg == 1 && g_inp_cnt < MAX_INP) {
+        int slot = g_inp_cnt; g_inp_cnt = g_inp_cnt + 1;
+        w32(g_inp_ni + slot * 4, en);
+        int ib = g_inp_buf + slot * 96;
+        int vp = sp_ptr(a_alt); int vl0 = hal_strlen(vp); if (vl0 > 90) vl0 = 90;
+        hal_memcpy(ib, vp, vl0); w8(ib + vl0, 0);
+      }
       dom_append(par,en);
       if (is_void_tag(tbuf)==0&&self_close==0) { w32(stk+sp * 4,en); sp=sp+1; }
     } else {
@@ -783,6 +804,7 @@ int layout_node(int ni,int cx,int cy,int cw,int list_idx) {
   int lh=r32(st2+12); if (lh<=0) { lh=10; if (fs>=16) lh=16; }
 
   if (nt == 2) { // Text node: share current inline line box, wrapping words at cx+cw
+    if (PC_IFC_BREAK_INLINES == 1 && g_inl_on != 0) { cy = g_inl_y + g_inl_lh; g_inl_on = 0; g_inl_lh = 0; }
     int toff=r32(n+24); int tlen=r32(n+28); int txt=sp_ptr(toff);
     int pre=r32(st2+20);
     int i=0;
@@ -811,8 +833,8 @@ int layout_node(int ni,int cx,int cy,int cw,int list_idx) {
         i = i + 1; col = col + 1;
       }
       int le = i;
-      if (i < tlen && pre == 0 && r8(txt + i) != 10 && last_sp > ls) { le = last_sp; i = last_sp + 1; }
-      else if (i < tlen && pre == 0 && r8(txt + i) != 10 && lx > cx) {
+      if (i < tlen && pre == 0 && !vl_sp(r8(txt + i)) && last_sp > ls) { le = last_sp; i = last_sp + 1; }
+      else if (i < tlen && pre == 0 && !vl_sp(r8(txt + i)) && lx > cx) {
         if (g_inl_lh <= 0) g_inl_lh = lh;
         ly = ly + g_inl_lh;
         lx = cx; i = ls; g_inl_lh = lh;
@@ -849,14 +871,50 @@ int layout_node(int ni,int cx,int cy,int cw,int list_idx) {
     lay_add_box(ni,cx,cy,iw,ih,2,r32(n+52),hal_strlen(sp_ptr(r32(n+52))));
     return cy+ih+2;
   }
+  if (vl_eq(tag, "input") || vl_eq(tag, "button")) {
+    int flg = r32(n + 60);
+    if (flg == 1) {
+      int slot = -1;
+      for (int si = 0; si < g_inp_cnt; si++) { if (r32(g_inp_ni + si * 4) == ni) { slot = si; break; } }
+      if (slot >= 0) {
+        int lx = cx; int ly = cy;
+        if (g_inl_on != 0) { lx = g_inl_x; ly = g_inl_y; }
+        int bw0 = 120; if (bw0 > cw) bw0 = cw;
+        if (lx > cx && lx + bw0 > cx + cw) { ly = ly + g_inl_lh; lx = cx; g_inl_lh = 14; }
+        lay_add_box(ni, lx, ly, bw0, 14, 3, slot, 0);
+        g_inl_on = 1; g_inl_x = lx + bw0 + 4; g_inl_y = ly;
+        if (14 > g_inl_lh) g_inl_lh = 14;
+        return g_inl_y + g_inl_lh;
+      }
+      return cy;
+    } else if (flg == 2) {
+      int loff = r32(n + 52); int llen = 0;
+      if (vl_eq(tag, "button")) {
+        int fc = r32(n + 8);
+        if (fc >= 0 && r32(g_nodes + fc * N_SZ) == 2) { loff = r32(g_nodes + fc * N_SZ + 24); llen = r32(g_nodes + fc * N_SZ + 28); }
+      } else if (loff != 0) llen = hal_strlen(sp_ptr(loff));
+      if (llen <= 0) { loff = sp_intern("Go", 2); llen = 2; }
+      int bw0 = llen * 8 + 8; if (bw0 < 28) bw0 = 28;
+      int lx = cx; int ly = cy;
+      if (g_inl_on != 0) { lx = g_inl_x; ly = g_inl_y; }
+      if (lx > cx && lx + bw0 > cx + cw) { ly = ly + g_inl_lh; lx = cx; g_inl_lh = 14; }
+      lay_add_box(ni, lx, ly, bw0, 14, 4, loff, llen);
+      g_inl_on = 1; g_inl_x = lx + bw0 + 4; g_inl_y = ly;
+      if (14 > g_inl_lh) g_inl_lh = 14;
+      return g_inl_y + g_inl_lh;
+    }
+    return cy;
+  }
 
   if (r32(st + 0) == 2) {
+    if (PC_IFC_BREAK_INLINES == 1 && g_inl_on != 0) { cy = g_inl_y + g_inl_lh; g_inl_on = 0; g_inl_lh = 0; }
     int ch = r32(n + 8);
     int iy = cy;
     while (ch >= 0) {
       iy = layout_node(ch, cx, iy, cw, list_idx);
       ch = r32(g_nodes + ch * N_SZ + 16);
     }
+    if (PC_IFC_BREAK_INLINES == 1 && g_inl_on != 0) { iy = g_inl_y + g_inl_lh; g_inl_on = 0; g_inl_lh = 0; }
     if (g_inl_on != 0) return g_inl_y + g_inl_lh;
     return iy;
   }
@@ -917,13 +975,22 @@ void nav_to(int url,int push_hist) {
   }
   if (r8(g_url) == 104 && r8(g_url + 4) == 115 && r8(g_url + 5) == 58) { // https:
     vl_set_status("No TLS");
-    hal_memcpy(g_page, "<b>HTTPS needs TLS</b>", 24);
-    g_plen=23; w8(g_page+g_plen,0);
+    hal_memcpy(g_page, "No TLS", 7);
+    g_plen=6; w8(g_page+g_plen,0);
   } else if (r8(g_url) == 104 && r8(g_url + 4) == 58) { // http:
     vl_set_status("...");
     int n=abi_eth_call(14,g_url,g_page);
-    if (n >= 0) { g_plen = n; w8(g_page + g_plen, 0); vl_set_status("OK"); }
-    else { vl_set_status("Err"); hal_memcpy(g_page, "<b>HTTP err</b>", 17); g_plen = 16; }
+    if (n >= 0) {
+      g_plen = n; w8(g_page + g_plen, 0);
+      int stc = abi_eth_call(18, g_tmp, n);
+      if (stc >= 400) vl_set_status(g_tmp); else vl_set_status("OK");
+    } else {
+      abi_eth_call(18, g_status, n);
+      int ep = abi_srrp_app_str(g_page, 0, "<b>");
+      ep = abi_srrp_app_str(g_page, ep, g_status);
+      ep = abi_srrp_app_str(g_page, ep, "</b>");
+      w8(g_page + ep, 0); g_plen = ep;
+    }
   } else if (vl_pfx(g_url, "/shelf/") == 1) {
     int n=abi_fat_read(g_url,g_page,MAX_PB-1);
     if (n >= 0) { g_plen = n; w8(g_page + g_plen, 0); vl_set_status("Shelf"); }
@@ -971,13 +1038,80 @@ void vl_box_bdr(int x,int y,int w,int h,int c) {
   hal_rect(x,y,w,1,c); hal_rect(x,y+h-1,w,1,c);
   hal_rect(x,y,1,h,c); hal_rect(x+w-1,y,1,h,c);
 }
+int vl_hex_ch(int v) { if (v < 10) return 48 + v; return 55 + v; }
+
+int vl_url_enc(int dst, int dp, int src, int maxp) {
+  int i = 0;
+  while (r8(src + i) != 0 && dp + 3 < maxp) {
+    int c = r8(src + i);
+    if (c == 32) { w8(dst + dp, 43); dp = dp + 1; }
+    else if (vl_al(c) || vl_dg(c) || c == 45 || c == 95 || c == 46 || c == 126) { w8(dst + dp, c); dp = dp + 1; }
+    else { w8(dst + dp, 37); w8(dst + dp + 1, vl_hex_ch((c >> 4) & 15)); w8(dst + dp + 2, vl_hex_ch(c & 15)); dp = dp + 3; }
+    i = i + 1;
+  }
+  w8(dst + dp, 0);
+  return dp;
+}
+
+int vl_find_form(int ni) {
+  int cur = ni;
+  while (cur >= 0) {
+    int tn = sp_ptr(r32(g_nodes + cur * N_SZ + 20));
+    if (vl_eq(tn, "form")) return cur;
+    cur = r32(g_nodes + cur * N_SZ + 4);
+  }
+  return -1;
+}
+
+void submit_form_for_node(int ni) {
+  int fm = vl_find_form(ni);
+  if (fm < 0) return;
+  int nu = g_tmp + 2600;
+  int act = sp_ptr(r32(g_nodes + fm * N_SZ + 44));
+  if (r8(act) == 0) {
+    int p = 0;
+    while (r8(g_url + p) != 0 && r8(g_url + p) != 63 && p < 100) { w8(nu + p, r8(g_url + p)); p = p + 1; }
+    w8(nu + p, 0);
+  } else if (r8(act) == 47 && r8(g_url) == 104 && r8(g_url + 4) == 58) {
+    vl_rel(nu, act);
+  } else {
+    int al = hal_strlen(act); if (al > 100) al = 100;
+    hal_memcpy(nu, act, al); w8(nu + al, 0);
+  }
+  int dp = hal_strlen(nu);
+  int sep = 63;
+  for (int q = 0; q < dp; q++) { if (r8(nu + q) == 63) sep = 38; }
+  for (int i = 0; i < g_ncnt; i++) {
+    int np = g_nodes + i * N_SZ;
+    if (r32(np) != 1) continue;
+    if (!vl_eq(sp_ptr(r32(np + 20)), "input")) continue;
+    if (vl_find_form(i) != fm) continue;
+    int flg = r32(np + 60);
+    int nm = sp_ptr(r32(np + 48));
+    if (r8(nm) == 0) continue;
+    int val = 0;
+    if (flg == 1) {
+      for (int si = 0; si < g_inp_cnt; si++) { if (r32(g_inp_ni + si * 4) == i) { val = g_inp_buf + si * 96; break; } }
+    } else if (flg == 3) val = sp_ptr(r32(np + 52));
+    if (val != 0 && dp + 4 < 118) {
+      w8(nu + dp, sep); dp = dp + 1; sep = 38;
+      dp = vl_url_enc(nu, dp, nm, 118);
+      if (dp + 1 < 118) { w8(nu + dp, 61); dp = dp + 1; }
+      dp = vl_url_enc(nu, dp, val, 118);
+    }
+  }
+  w8(nu + dp, 0);
+  g_focus_inp = -1;
+  nav_to(nu, 1);
+}
+
 void app_init(int abi,int arg0) {
   if (arg0==-1) {
     if (g_nodes!=0) abi_heap_free(g_nodes);
     if (g_img_dec!=0) abi_heap_free(g_img_dec);
     g_nodes=0; g_img_dec=0; return;
   }
-  int a=abi_heap_alloc(106000);
+  int a=abi_heap_alloc(224000);
   g_nodes=a; a=a+MAX_DN * N_SZ;
   g_sty=a; a=a+MAX_DN * S_SZ;
   g_sty2=a; a=a+MAX_DN * S2_SZ;
@@ -989,8 +1123,10 @@ void app_init(int abi,int arg0) {
   g_hist=a; a=a+1536;
   g_url=a; a=a+128;
   g_status=a; a=a+64;
+  g_inp_buf=a; a=a+MAX_INP * 96;
+  g_inp_ni=a; a=a+MAX_INP * 4;
   g_tmp=a;
-  g_hcnt=0; g_hidx=0; g_url_edit=0;
+  g_hcnt=0; g_hidx=0; g_url_edit=0; g_inp_cnt=0; g_focus_inp=-1;
   if (r8(APP_LAUNCH_PATH_BUF)!=0) {
     nav_to(APP_LAUNCH_PATH_BUF,1);
     w8(APP_LAUNCH_PATH_BUF,0);
@@ -999,23 +1135,28 @@ void app_init(int abi,int arg0) {
   }
 }
 
+void vl_btn(int wx, int wy, int rx, int ry, int bw, int bh, int lbl, int act) {
+  int bg = 18; if (act != 0) bg = 1;
+  hal_rect(wx + rx, wy + ry, bw, bh, bg);
+  vl_box_bdr(wx + rx, wy + ry, bw, bh, 7);
+  gui_str_clip(wx + rx + 3, wy + ry + 2, lbl, (bw - 4) / 8, 15, -1);
+}
 void app_draw(int x,int y,int w,int h) {
   gui_set_win(x,y,w,h);
-  // Toolbar
-  wbtn(4, 14, 16, 11, "<", 0); wbtn(22, 14, 16, 11, ">", 0); wbtn(40, 14, 18, 11, "R", 0);
+  // Toolbar (drawn directly so Enter/Space in URL bar & form inputs are never hijacked by button focus)
+  vl_btn(x, y, 4, 14, 16, 11, "<", 0); vl_btn(x, y, 22, 14, 16, 11, ">", 0); vl_btn(x, y, 40, 14, 18, 11, "R", 0);
   int ubg=0; if (g_url_edit!=0) ubg=1;
   hal_rect(x+60,y+14,w-110,11,ubg);
   gui_str_clip(x+62,y+15,g_url,(w-114) / 8,15,-1);
-  wbtn(w - 48, 14, 24, 11, "Src", g_view_src);
-  wbtn(w - 22, 14, 18, 11, "?", g_show_about);
+  vl_btn(x, y, w - 48, 14, 24, 11, "Src", g_view_src);
+  vl_btn(x, y, w - 22, 14, 18, 11, "?", g_show_about);
 
   int vx=x+4; int vy=y+27; int vw=w-14; int vh=h-41;
   hal_rect(vx,vy,vw,vh,16);
 
   if (g_show_about!=0) {
-    gui_str_clip(vx+4,vy+4,"Vanta 1.9 MIT",26,14,-1);
-    gui_str_clip(vx+4,vy+16,"No:JS,form,float,pos",26,7,-1);
-    gui_str_clip(vx+4,vy+26,"flex,grid,cookie,HTTPS",26,7,-1);
+    gui_str_clip(vx+4,vy+4,"Vanta 1.10",26,14,-1);
+    gui_str_clip(vx+4,vy+16,"No:JS/POST/HTTPS",26,7,-1);
   } else if (g_view_src!=0) {
     int line=0; int i=0;
     while (i < g_plen&&line * 9 < vh) {
@@ -1075,6 +1216,22 @@ void app_draw(int x,int y,int w,int h) {
           if (r8(al)!=0) gui_str_clip(bx+2,by+2,al,bw / 8,14,-1);
           else gui_str_clip(bx + 2, by + 2, "[img]", 5, 7, -1);
         }
+      } else if (kind == 3 && by >= vy && by + bh <= vy + vh) {
+        int slot = r32(b + 24);
+        hal_rect(bx, by, bw, bh, 15);
+        int bc = 7; if (slot == g_focus_inp) bc = 9;
+        vl_box_bdr(bx, by, bw, bh, bc);
+        int ib = g_inp_buf + slot * 96;
+        gui_str_clip(bx + 2, by + 3, ib, (bw - 4) / 8, 0, -1);
+        if (slot == g_focus_inp) {
+          int cl = hal_strlen(ib); if (cl * 8 + 4 < bw) hal_rect(bx + 2 + cl * 8, by + 11, 6, 1, 0);
+        }
+      } else if (kind == 4 && by >= vy && by + bh <= vy + vh) {
+        hal_rect(bx, by, bw, bh, 7);
+        vl_box_bdr(bx, by, bw, bh, 15);
+        int toff = r32(b + 24); int tlen = r32(b + 28); if (tlen > 24) tlen = 24;
+        hal_memcpy(g_tmp, sp_ptr(toff), tlen); w8(g_tmp + tlen, 0);
+        gui_str_clip(bx + 4, by + 3, g_tmp, (bw - 4) / 8, 0, -1);
       } else if (by >= vy && by + 8 <= vy + vh) {
         int fc=r32(st+56); int fg=15; if (fc!=0||r32(st+60)>=0) { fg=rgb24_to_pal(fc); if (fg < 0) fg=15; }
         int toff=r32(b+24); int tlen=r32(b+28);
@@ -1095,7 +1252,7 @@ void app_draw(int x,int y,int w,int h) {
 void app_click(int wid,int rx,int ry) {
   int ww=abi_win_info(wid,4);
   if (ry>=13&&ry<=25) {
-    g_url_edit=0;
+    g_url_edit=0; g_focus_inp=-1;
     if (rx>=4&&rx < 20&&g_hidx > 0) { g_hidx=g_hidx-1; nav_to(g_hist+g_hidx * 128,0); return; }
     if (rx>=22&&rx < 38&&g_hidx+1 < g_hcnt) { g_hidx=g_hidx+1; nav_to(g_hist+g_hidx * 128,0); return; }
     if (rx>=40&&rx < 58) { nav_to(g_url,0); return; }
@@ -1106,11 +1263,15 @@ void app_click(int wid,int rx,int ry) {
   // Clickable link hit-test
   if (ry>=27&&g_view_src==0&&g_show_about==0) {
     int lx=rx-4; int ly=(ry-27)+g_scroll_y;
+    g_focus_inp = -1;
     for (int i=0; i < g_bcnt; i++) {
       int b=g_boxes+i * B_SZ;
-      if (r32(b+20)!=1) continue;
+      int kd = r32(b+20);
+      if (kd != 1 && kd != 3 && kd != 4) continue;
       int bx=r32(b+4); int by=r32(b+8); int bw=r32(b+12); int bh=r32(b+16);
       if (lx>=bx&&lx < bx+bw&&ly>=by&&ly < by+bh) {
+        if (kd == 3) { g_focus_inp = r32(b+24); g_url_edit = 0; return; }
+        if (kd == 4) { submit_form_for_node(r32(b+0)); return; }
         int href=find_href_for_node(r32(b+0));
         if (href!=0&&r8(href)!=0) {
           if (r8(href)==47&&r8(g_url)==104&&r8(g_url+4)==58) {
@@ -1126,6 +1287,15 @@ void app_click(int wid,int rx,int ry) {
 }
 
 void app_key(int ascii,int vk,int mods) {
+  if (g_focus_inp >= 0 && g_focus_inp < g_inp_cnt) {
+    int ib = g_inp_buf + g_focus_inp * 96;
+    int il = hal_strlen(ib);
+    if (vk == 27) { g_focus_inp = -1; return; }
+    if (vk == 13 || ascii == 13) { submit_form_for_node(r32(g_inp_ni + g_focus_inp * 4)); return; }
+    if (vk == 8 || ascii == 8) { if (il > 0) w8(ib + il - 1, 0); return; }
+    if (ascii >= 32 && ascii < 127 && il < 90) { w8(ib + il, ascii); w8(ib + il + 1, 0); return; }
+    return;
+  }
   if (g_url_edit!=0) {
     if (vk==27) { g_url_edit=0; return; }
     if (vk==13||ascii==13) { g_url_edit=0; nav_to(g_url,1); return; }

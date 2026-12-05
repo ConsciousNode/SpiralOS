@@ -45,6 +45,7 @@ int b_is_boot(int p) {
   if (b_streq(p, "/apps/desk.spir") || b_streq(p, "/apps/files.spir")) return 1;
   if (b_streq(p, "/apps/build.spir") || b_streq(p, "/apps/sysmon.spir")) return 1;
   if (b_streq(p, "/apps/hda.spir") || b_streq(p, "/apps/eth.spir")) return 1;
+  if (b_streq(p, "/apps/edit.spir") || b_streq(p, "/apps/notes.spir")) return 1;
   return 0;
 }
 
@@ -217,6 +218,7 @@ void bod_build_all() {
         int nl = plen - 12;
         hal_memcpy(ap + 6, ep + 9, nl);
         hal_memcpy(ap + 6 + nl, ".spir", 6);
+        if (b_is_boot(ap) == 1) continue;
         int sh = abi_cc_fnv1a(abi_fs_data(i), abi_fs_size(i));
         if (b_compile_and_cache(ap, i, sh, ch, 0) >= 64) built = built + 1;
       }

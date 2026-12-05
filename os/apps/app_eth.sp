@@ -67,7 +67,7 @@ int g_httpd_on; int g_httpd_root; int g_httpd_t0; int g_httpd_req_cnt; int g_htt
 int g_tcp_next_port;
 int g_tcp_bad_drops;
 int g_tcp_rtx_total;
-int g_http_last_status;
+int g_http_last_status; int g_http_hdr_buf; int g_http_hdr_len;
 int g_http_last_len;
 int g_http_last_err;
 
@@ -1130,14 +1130,34 @@ int ci_starts(int s, int pat) {
   return 1;
 }
 
+int http_fmt_err(int dst, int blen) {
+  int p = 0;
+  if (blen == -90) p = abi_srrp_app_str(dst, 0, "HTTPS needs TLS");
+  else if (blen >= 0) p = abi_srrp_kv(dst, 0, "HTTP ", g_http_last_status);
+  else {
+    p = abi_srrp_app_str(dst, 0, "HTTP err: ");
+    if (blen == -80) p = abi_srrp_app_str(dst, p, "DNS");
+    else if (blen == -81) p = abi_srrp_app_str(dst, p, "send");
+    else if (blen == -82) p = abi_srrp_app_str(dst, p, "status");
+    else if (blen == -83) p = abi_srrp_app_str(dst, p, "headers");
+    else if (blen == -85) p = abi_srrp_app_str(dst, p, "chunked");
+    else if (blen == -86) p = abi_srrp_app_str(dst, p, "size");
+    else if (blen == -91) p = abi_srrp_app_str(dst, p, "redir");
+    else p = abi_srrp_app_str(dst, p, "connect");
+  }
+  w8(dst + p, 0);
+  return p;
+}
+
 int http_get_url(int url, int out_buf, int max_out) {
-  g_http_last_status = 0; g_http_last_len = 0; g_http_last_err = 0;
+  g_http_last_status = 0; g_http_last_len = 0; g_http_last_err = 0; g_http_hdr_len = 0;
+  if (g_http_hdr_buf == 0) g_http_hdr_buf = abi_heap_alloc(2048);
   if (ci_starts(url, "https://") == 1) { g_http_last_err = -90; return -90; }
   int cur_url = abi_heap_alloc(192);
   int host = abi_heap_alloc(96);
-  int path = abi_heap_alloc(128);
-  int req = abi_heap_alloc(384);
-  int raw = abi_heap_alloc(32768);
+  int path = abi_heap_alloc(160);
+  int req = abi_heap_alloc(512);
+  int raw = abi_heap_alloc(65536);
   int ul = hal_strlen(url); if (ul > 188) ul = 188;
   hal_memcpy(cur_url, url, ul); w8(cur_url + ul, 0);
 
@@ -1156,7 +1176,7 @@ int http_get_url(int url, int out_buf, int max_out) {
       while (r8(cur_url + p) >= 48 && r8(cur_url + p) <= 57) { port = port * 10 + (r8(cur_url + p) - 48); p = p + 1; }
     }
     if (r8(cur_url + p) == 0) { w8(path, 47); w8(path + 1, 0); }
-    else { int pl = hal_strlen(cur_url + p); if (pl > 120) pl = 120; hal_memcpy(path, cur_url + p, pl); w8(path + pl, 0); }
+    else { int pl = hal_strlen(cur_url + p); if (pl > 152) pl = 152; hal_memcpy(path, cur_url + p, pl); w8(path + pl, 0); }
 
     int ip = dns_resolve(host);
     if (ip == 0) { g_http_last_err = -80; final_len = -80; break; }
@@ -1167,12 +1187,12 @@ int http_get_url(int url, int out_buf, int max_out) {
     rp = abi_srrp_app_str(req, rp, path);
     rp = abi_srrp_app_str(req, rp, " HTTP/1.1\r\nHost: ");
     rp = abi_srrp_app_str(req, rp, host);
-    rp = abi_srrp_app_str(req, rp, "\r\nConnection: close\r\n\r\n");
+    rp = abi_srrp_app_str(req, rp, "\r\nUser-Agent: SpiralOS/1.10 VantaLite\r\nConnection: close\r\n\r\n");
     if (sock_send(fd, req, rp) < 0) { sock_close(fd); g_http_last_err = -81; final_len = -81; break; }
 
     int got = 0; int t0 = hal_time();
-    while (got < 32700 && hal_time() - t0 < 5000) {
-      int r = sock_recv(fd, raw + got, 32700 - got);
+    while (got < 65400 && hal_time() - t0 < 5000) {
+      int r = sock_recv(fd, raw + got, 65400 - got);
       if (r > 0) { got = got + r; t0 = hal_time(); }
       else if (r == 0) break;
     }
@@ -1187,13 +1207,25 @@ int http_get_url(int url, int out_buf, int max_out) {
     }
     if (hend < 0) { g_http_last_err = -83; final_len = -83; break; }
 
-    // Parse status code
+    // Save status line + headers for fetch -v
+    if (g_http_hdr_buf != 0) {
+      int hl0 = hend; if (hl0 > 2000) hl0 = 2000;
+      hal_memcpy(g_http_hdr_buf, raw, hl0);
+      w8(g_http_hdr_buf + hl0, 0);
+      g_http_hdr_len = hl0;
+    }
+
+    // Parse status line (HTTP/1.x NNN)
+    if (r8(raw) != 72 || r8(raw + 1) != 84 || r8(raw + 2) != 84 || r8(raw + 3) != 80 || r8(raw + 4) != 47) {
+      g_http_last_err = -82; final_len = -82; break;
+    }
     int sp = 0; while (sp < hend && r8(raw + sp) != 32) sp = sp + 1;
     while (sp < hend && r8(raw + sp) == 32) sp = sp + 1;
     int code = 0;
     for (int d = 0; d < 3 && sp + d < hend; d++) {
       int c = r8(raw + sp + d); if (c >= 48 && c <= 57) code = code * 10 + (c - 48);
     }
+    if (code < 100 || code > 599) { g_http_last_err = -82; final_len = -82; break; }
     g_http_last_status = code;
 
     // Parse headers (Content-Length, Transfer-Encoding: chunked, Location)
@@ -1233,30 +1265,35 @@ int http_get_url(int url, int out_buf, int max_out) {
     abi_heap_free(loc);
 
     int bstart = hend + 4; int blen = got - bstart;
+    if (clen > 65400) { g_http_last_err = -86; final_len = -86; break; }
     if (is_chunked != 0) {
-      int oi = 0; int bp = bstart;
+      int oi = 0; int bp = bstart; int cerr = 0;
       while (bp < got) {
-        int csz = 0;
+        int csz = 0; int gdig = 0;
         while (bp < got && r8(raw + bp) != 13 && r8(raw + bp) != 59) {
           int ch = r8(raw + bp); int d = -1;
           if (ch >= 48 && ch <= 57) d = ch - 48;
           else if (PC_HTTP_DEC_CHUNK == 0 && ch >= 65 && ch <= 70) d = ch - 55;
           else if (PC_HTTP_DEC_CHUNK == 0 && ch >= 97 && ch <= 102) d = ch - 87;
           if (d >= 0) {
+            gdig = 1;
             if (PC_HTTP_DEC_CHUNK == 1) csz = csz * 10 + d;
             else csz = (csz << 4) | d;
           }
           bp = bp + 1;
         }
+        if (gdig == 0) { cerr = 1; break; }
         while (bp < got && r8(raw + bp) != 10) bp = bp + 1;
         bp = bp + 1;
         if (csz == 0) break;
+        if (bp + csz > got) { cerr = 1; break; }
         for (int k = 0; k < csz && bp < got; k++) {
           if (out_buf != 0 && oi < max_out) w8(out_buf + oi, r8(raw + bp));
           oi = oi + 1; bp = bp + 1;
         }
         if (bp + 1 < got && r8(raw + bp) == 13) bp = bp + 2;
       }
+      if (cerr != 0) { g_http_last_err = -85; final_len = -85; break; }
       final_len = oi;
     } else {
       if (clen >= 0 && clen < blen) blen = clen;
@@ -1404,21 +1441,32 @@ int app_key(int op, int a, int b) {
     else p = abi_srrp_app_str(ob, 0, "DNS: timeout");
     w8(ob + p, 0); abi_shell_print(ob); abi_heap_free(ob); r = ip;
   }
-  else if (op == 11) { // shell fetch <url> [file]
-    int ubuf = abi_heap_alloc(128); int fbuf = abi_heap_alloc(96);
-    int i = 0; while (r8(a + i) != 0 && r8(a + i) != 32 && i < 120) { w8(ubuf + i, r8(a + i)); i = i + 1; }
+  else if (op == 11) { // shell fetch [-v] <url> [file]
+    int verb = 0; int off = 0;
+    if (r8(a) == 45 && r8(a + 1) == 118 && r8(a + 2) == 32) { verb = 1; off = 3; while (r8(a + off) == 32) off = off + 1; }
+    int ubuf = abi_heap_alloc(160); int fbuf = abi_heap_alloc(96);
+    int i = 0; while (r8(a + off + i) != 0 && r8(a + off + i) != 32 && i < 152) { w8(ubuf + i, r8(a + off + i)); i = i + 1; }
     w8(ubuf + i, 0); w8(fbuf, 0);
-    if (r8(a + i) == 32) {
+    if (r8(a + off + i) == 32) {
       i = i + 1; int j = 0;
-      while (r8(a + i) != 0 && j < 90) { w8(fbuf + j, r8(a + i)); i = i + 1; j = j + 1; }
+      while (r8(a + off + i) != 0 && j < 90) { w8(fbuf + j, r8(a + off + i)); i = i + 1; j = j + 1; }
       w8(fbuf + j, 0);
     }
-    int body = abi_heap_alloc(16384);
-    int blen = http_get_url(ubuf, body, 16384);
-    int ob = abi_heap_alloc(96); int p = 0;
-    if (blen == -90) p = abi_srrp_app_str(ob, 0, "HTTPS needs TLS (next round)");
-    else if (blen == -91) p = abi_srrp_app_str(ob, 0, "HTTP: too many redirects");
-    else if (blen < 0) p = abi_srrp_kv(ob, 0, "HTTP err=", blen);
+    int body = abi_heap_alloc(32768);
+    int blen = http_get_url(ubuf, body, 32768);
+    int ob = abi_heap_alloc(128);
+    if (verb != 0 && g_http_hdr_buf != 0 && g_http_hdr_len > 0) {
+      int hp = 0;
+      while (hp < g_http_hdr_len) {
+        int hs = hp;
+        while (hp < g_http_hdr_len && r8(g_http_hdr_buf + hp) != 13 && r8(g_http_hdr_buf + hp) != 10) hp = hp + 1;
+        int hl = hp - hs; if (hl > 120) hl = 120;
+        if (hl > 0) { hal_memcpy(ob, g_http_hdr_buf + hs, hl); w8(ob + hl, 0); abi_shell_print(ob); }
+        while (hp < g_http_hdr_len && (r8(g_http_hdr_buf + hp) == 13 || r8(g_http_hdr_buf + hp) == 10)) hp = hp + 1;
+      }
+    }
+    int p = 0;
+    if (blen < 0) p = http_fmt_err(ob, blen);
     else {
       p = abi_srrp_kv(ob, 0, "HTTP ", g_http_last_status);
       p = abi_srrp_kv(ob, p, " bytes=", blen);
@@ -1471,6 +1519,7 @@ int app_key(int op, int a, int b) {
   else if (op == 15) r = g_eth_info_ptr; // Get info struct pointer
   else if (op == 16) r = eth_sh_ping(a);
   else if (op == 17) r = httpd_cmd(a);
+  else if (op == 18) { http_fmt_err(a, b); r = g_http_last_status; }
   else if (op == 35) r = sock_connect(a, b);
   else if (op == 36) r = sock_send(a, r32(b), r32(b + 4));
   else if (op == 37) r = sock_recv(a, r32(b), r32(b + 4));

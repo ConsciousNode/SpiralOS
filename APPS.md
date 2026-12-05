@@ -124,3 +124,19 @@ Starting in SpiralOS 1.10, only **6 bootstrap modules** ship prebuilt in `/apps/
   2. SpiralFS `/apps/<name>.spir` with LRU eviction of non-bootstrap cached modules (LRU timestamps live in `app_build.sp` BSS so read-only loads never mutate SpiralFS RAM; deleted sectors are reclaimed by `fs_write()`).
   3. Session RAM cache fallback when both `/store` and SpiralFS are full.
 - **Shell commands:** `build all`, `build clean`, `setupstore`, `hdadump [-]`, `hdainfo`.
+
+
+---
+
+## 7. SpiralOS 1.10.2 Updates: Bootstrap Set, Vanta Lite Forms & HTTP Diagnostics
+
+### 7.1 Updated Prebuilt Bootstrap Set (8 Modules, `163,456` B Total)
+SpiralOS 1.10.2 adds `edit` (`8,876` B) and `notes` (`11,320` B) to the prebuilt bootstrap set alongside `desk` (`26,544` B), `files` (`13,708` B), `build` (`14,608` B), `sysmon` (`4,900` B), `hda` (`30,100` B), and `eth` (`53,312` B):
+- **Justification:** Code editing (`SpiralEdit`) and plain-text notes (`Notes`) are everyday core tools; prebuilding them costs `~20.5` KB on SpiralFS (`210,944` B / `206.0` KB free, well above the `128` KB floor), makes self-host editing instant, and restores frozen `tests/selfhost.js` (4/4 Parts A–D) and `tests/spiralos-161.js` Part 2 unchanged.
+- **Source-Only Apps (16 Modules, built on demand via `app_build.sp`):** `about`, `blocks`, `browser`, `calc`, `chat`, `clock`, `games`, `netcfg`, `paint`, `snake`, `solitaire`, `theme`, `tracker`, `transfer`, `viewer`, `zork`. `build all` skips already-prebuilt bootstrap apps to avoid duplicating them in `/store/cache`.
+
+### 7.2 Vanta Lite (`app_browser.sp`) & HTTP/1.1 (`app_eth.sp`) Real-Hardware Fixes
+- **User-Agent:** `http_get_url` sends `User-Agent: SpiralOS/1.10 VantaLite`, resolving `403 Forbidden` rejections on `http://68k.news` and strict hosts.
+- **Detailed HTTP Error Reporting & `fetch -v`:** `http_fmt_err` (ABI op `18`) reports the exact failing step (`HTTP err: DNS`, `connect`, `send`, `status`, `headers`, `chunked`, `size`, `redir`, `HTTPS needs TLS`, or `HTTP <code>`) in both shell `fetch` and Vanta Lite's status bar. `fetch -v <url>` prints the HTTP status line and response headers.
+- **GET Forms:** Vanta Lite parses and renders `<form method="get">`, `<input type="text">` (click-to-focus, edit, Enter to submit), `<input type="hidden">`, `<input type="submit">`, and `<button>`, URL-encoding parameters into `<action>?k=v&...`. Toolbar buttons render without setting `g_foc_is_btn`, so Enter/Space in the URL bar and form inputs are never hijacked.
+- **IFC Word-Boundary Fix:** Fixed inline text wrapping in `layout_node` (`!vl_sp(r8(txt + i))` instead of `r8(txt + i) != 10`) caught by the new real-Vanta `layoutIFC` oracle (`tests/vanta-layout-ref-ifc.js`).
