@@ -20,3 +20,14 @@ silent speaker while the headphone path works.
 It reads capabilities, not state. Wanted next: per node, the current amp gain/mute (verb B), pin widget control
 (F07), EAPD/BTL (F0C), power state (F05), connection select (F01), and converter stream/format (FA0/F06), dumped
 before and after `audio selftest`. Queued for the next SpiralOS round.
+
+## 04:28 — Hi_Kehai.txt, and the apostrophe bug
+Kham wrote `/home/Hi_Kehai.txt` on the Toshiba and served it: "Hi Kehai! Youre the best! / Apostrophe doesnt work! /
+But this text is coming to you, served directly from SpiralOS. / Hello World!"
+
+Cause (read from source, not yet tested): the x86 core's keymap (`core/core_x86.js`, plainMap) sets a printable
+key's key code to its ASCII value. The apostrophe is ASCII 39, and 39 is also the Right-arrow key code
+(`plainMap[0x4D] = 39 << 8`). Apps test the key code before the character (e.g. `os/apps1.sp`: `if (vk == 39)` moves the
+shell cursor right), so `'` acts as Right arrow and never types. Fix: give printable keys key codes outside the
+navigation range, or test the character first; add a test that types every printable ASCII character, plain and
+shifted, into the shell and Edit and checks it arrives.
