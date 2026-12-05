@@ -49,6 +49,9 @@ Added 2026-12-05 by Kham, after 1.10.2 browsed the real internet on the Toshiba.
   compiler, and registers it so the launcher shows it. The launcher list stays a file, not a hard-coded table.
   Also: `uninstall`, and a list of what's installed and from where (URL and source hash).
   Failure must be safe: a source that doesn't compile is refused and nothing in the launcher changes.
+- **Big downloads.** `fetch` keeps at most 32 KB of a response today (`http_get_url(..., 32768)` in `app_eth.sp`),
+  so most Z-machine games (Zork I is 86 KB) can't be fetched whole. Stream the body to disk in chunks up to the
+  free space, show progress, and refuse (not truncate) when it won't fit. Test: a 500 KB file whose hash must match.
 - **A `/downloads` folder.** `fetch` with no file name, and anything saved from the browser, goes there by default.
 - **Browser comforts:** back and forward, mouse-wheel and PgUp/PgDn scrolling, text selection and copy,
   a visible loading/progress line, bookmarks, history, "save page/link as" into `/downloads`, and clear error pages
